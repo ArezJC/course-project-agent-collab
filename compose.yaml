@@ -1,0 +1,66 @@
+name: course-project-agent-collab-local
+x-api-build: &api-build
+  context: .
+  dockerfile: docker/backend.Dockerfile
+x-api-env: &api-env
+  APP_ENV: local_demo
+  APP_ORIGIN: http://127.0.0.1:8080
+  DATABASE_URL: "mysql+pymysql://courseapp:${LOCAL_DB_PASSWORD:?Generate .env.local}@db:3306/course_project_demo?charset=utf8mb4"
+  APP_SESSION_SECRET: "${APP_SESSION_SECRET:?Generate .env.local}"
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: course_project_demo
+      MYSQL_USER: courseapp
+      MYSQL_PASSWORD: "${LOCAL_DB_PASSWORD:?Generate .env.local}"
+      MYSQL_ROOT_PASSWORD: "${LOCAL_DB_ROOT_PASSWORD:?Generate .env.local}"
+    volumes:
+      - dev010-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--protocol=tcp", "-h", "127.0.0.1", "--silent"]
+      interval: 4s
+      timeout: 3s
+      start_period: 25s
+      retries: 20
+  migrate:
+    build: *api-build
+    environment: *api-env
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["alembic", "upgrade", "head"]
+  seed:
+    profiles: ["bootstrap"]
+    build: *api-build
+    environment:
+      <<: *api-env
+      DEMO_PASSWORD: "${DEMO_PASSWORD:?Generate .env.local}"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["python", "-m", "app.seed_demo"]
+  api:
+    build: *api-build
+    environment: *api-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      start_period: 20s
+      retries: 15
+  web:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+volumes:
+  dev010-mysql:
