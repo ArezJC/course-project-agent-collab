@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 
-const BASE = 'http://127.0.0.1:8080'
+import { originFor } from './dev-config.mjs'
 
-export async function runSmoke({ fetchFn, secret, fixture, uuid = randomUUID, log = console.log }) {
+export async function runSmoke({ fetchFn, secret, fixture, port = 8080, uuid = randomUUID, log = console.log }) {
+  const BASE = originFor(port)
   assert.ok(typeof secret === 'string' && secret.length >= 12, 'Load only the local demo .env.local')
   for (const role of ['eligible','sameCoursePeer','otherCourse','teacher','admin','noCreate']) {
     assert.ok(fixture[role], 'Missing local fixture username: ' + role)
@@ -107,16 +108,12 @@ export async function runSmoke({ fetchFn, secret, fixture, uuid = randomUUID, lo
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    await runSmoke({
-      fetchFn: fetch, secret: process.env.DEMO_PASSWORD,
-      fixture: {
-        eligible: 'demo_leader', sameCoursePeer: 'demo_member', otherCourse: 'demo_outside',
-        teacher: 'demo_teacher', admin: 'demo_admin', noCreate: 'demo_member',
-      },
-    })
-  } catch (error) {
-    console.error('Local smoke verification failed:', error.message)
+  Promise.resolve().then(async () => {
+    if (process.argv.length !== 2) throw new Error('Use node scripts/dev.mjs smoke; arbitrary targets are not accepted.')
+    const { main } = await import('./dev.mjs')
+    await main(['smoke'])
+  }).catch((error) => {
+    console.error(error.message)
     process.exitCode = 1
-  }
+  })
 }

@@ -1,8 +1,18 @@
 import os
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from sqlalchemy.engine import URL, make_url
+
+
+def _effective_port(origin: SplitResult) -> int:
+    try:
+        port = origin.port
+    except ValueError as exc:
+        raise ValueError("APP_ORIGIN must have a valid port") from exc
+    if port == 0 or origin.netloc.endswith(":"):
+        raise ValueError("APP_ORIGIN must have a valid port")
+    return port if port is not None else (443 if origin.scheme == "https" else 80)
 
 
 def database_url() -> URL:
@@ -24,6 +34,13 @@ class Settings:
     def secure_cookie(self) -> bool:
         return self.origin.startswith("https://")
 
+    @property
+    def session_cookie_name(self) -> str:
+        if self.environment == "production":
+            return "course_session"
+        # Browsers share cookies across ports on a host; each dev instance reads its own name.
+        return f"course_session_{_effective_port(urlsplit(self.origin))}"
+
     @classmethod
     def from_env(cls) -> "Settings":
         mode = os.environ.get("APP_ENV", "production")
@@ -36,6 +53,7 @@ class Settings:
                 or parsed.query or parsed.fragment
                 or origin != f"{parsed.scheme}://{parsed.netloc}"):
             raise ValueError("APP_ORIGIN must be an exact http(s) origin with no final slash")
+        _effective_port(parsed)
         if parsed.scheme != "https" and (
             mode == "production" or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
         ):

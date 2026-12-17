@@ -1,10 +1,9 @@
-name: course-project-agent-collab-local
 x-api-build: &api-build
   context: .
   dockerfile: docker/backend.Dockerfile
 x-api-env: &api-env
   APP_ENV: local_demo
-  APP_ORIGIN: http://127.0.0.1:8080
+  APP_ORIGIN: "http://127.0.0.1:${DEV_WEB_PORT:-8080}"
   DATABASE_URL: "mysql+pymysql://courseapp:${LOCAL_DB_PASSWORD:?Generate .env.local}@db:3306/course_project_demo?charset=utf8mb4"
   APP_SESSION_SECRET: "${APP_SESSION_SECRET:?Generate .env.local}"
 services:
@@ -61,6 +60,8 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${DEV_WEB_PORT:-8080}:8080"
 volumes:
   dev010-mysql:
+    labels:
+      io.cpac.dev.checkout: "${DEV_CHECKOUT_ID:?Run node scripts/dev.mjs}"
