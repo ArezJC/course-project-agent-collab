@@ -1,0 +1,24 @@
+# Frontend · DEV-010 foundation
+
+The course workspace uses the real same-origin backend API. It contains login, logout, scope-filtered project listing, project detail, and eligible student project creation. Teacher and student course access is server-defined. Browser controls are never authorization. No model, external repository, diagram generation or adoption gate is enabled in this tranche.
+
+## Local development
+
+Use Node.js 24 and an isolated FastAPI backend with synthetic accounts. If a lock file has not yet been generated, run `npm install --no-audit --no-fund`; keep the generated `package-lock.json` in the final reviewed repository change, and use `npm ci` on subsequent clean installs. The manifest pins top-level versions. Reproducibility of transitive versions is pending the generated lock.
+
+An unresolved creation attempt retains its key for the same normalized draft during this page session, even after successfully creating a different draft. Only a confirmed success removes that draft's key. Refresh, sign-out and session expiration clear all keys. If an earlier result is unclear after reload, check the project list before creating again.
+
+    cd frontend
+    npm install --no-audit --no-fund
+    npm run test
+    npm run build
+    npm run dev
+
+Vite development listens on loopback at port 5173 by default and forwards `/api` to `http://127.0.0.1:8000`. Set backend `APP_ORIGIN` to the exact browser origin shown by Vite. Configure `VITE_API_PROXY` when the internal API port is different. Serve `frontend/dist/` at the same origin as the backend `/api` in the review deployment. Standard deployment requires HTTPS and Secure cookies; do not weaken those settings to serve a public local demo.
+
+## Verification
+
+- `npm run test` executes the isolated client protocol and idempotency tests with synthetic responses. This is not database, browser, or live backend integration evidence.
+- `npm run build` type-checks Vue SFCs and builds into `frontend/dist/`. Run before calling it buildable.
+- In a test browser, first confirm the default language is Simplified Chinese and theme light. Change theme/language while a project draft is still in the form; verify text survives, authored titles remain unchanged and preferences survive refresh. Test keyboard focus, error states and small-screen reflow in both themes.
+- For the DEV-010 portion of TC-01 and TC-12.A, use only synthetic accounts. Confirm the server keeps another group's data out of list/detail, eligible students can create and become project leaders, and other accounts cannot create. Do not count placeholder screens or fake API data as pass.
