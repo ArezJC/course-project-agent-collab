@@ -1,0 +1,67 @@
+# 《基于角色分工的课程项目智能体协作管理系统》数据库设计说明书
+
+**目标基线：H1.1 首次同仓归档（源于 v1.1）。** 本文描述规划目标，不代表已实现、部署或通过验收。实施证据见 [DEV-010 验收记录](./acceptance.md)；维护顺序见 [变更规则](./change-management.md)。
+
+[动作与写入边界](./03-contracts.md#write-rules) · [验收用例](./05-acceptance.md#traceability) · [存储和部署](./06-operations.md)
+
+## 1. 存储和类型约定
+
+采用 InnoDB、utf8mb4，业务时间存 UTC 的 DATETIME(6)，课程设置 IANA 时区用于截止时间展示和周报。业务主键用 BIGINT，外键列与被引用列类型一致；外部可见的运行、交付、回调标识采用不透明独立标识。列名使用蛇形命名，JSON 字段用 `_json` 后缀；受约束的枚举在数据库与 API 层双重验证。密码仅存哈希；API Key、签名密钥与会话签名材料放服务端密钥配置，不进业务表。
+
+**规模：8 张核心表，另有 6 张配套表。** 前七张保留 v1.0 主体，`project_members` 补足项目成员授权，避免用“是否接到任务”反推项目成员。单独 SQLite 文件仅存 LangGraph 检查点，无权作为业务事实源。私有附件保存在实际文件卷，业务库记录不可猜测的文件键和内容摘要。
+
+## 2. 概念关系
+
+- `users`（任课教师）1:N `courses`，`users`（学生）与 `courses` 通过 `course_enrollments` N:M。
+
+- `courses` 1:N `projects` 和 `course_agent_policies`。`projects` 与 `users` 通过 `project_members` N:M；有效组长唯一，其他成员即使无任务也可按授权访问本组。
+
+- `projects` 1:N `tasks`、`agent_runs`、`workflow_gates` 和推送事件；`tasks` 1:N `task_submissions`。
+
+- `agent_configs` 按稳定角色编码为运行提供有版本的定义；`collaboration_logs` 记录平台级、课程级或项目级事件。项目视图只查询本项目事件；课程政策更改保留课程事件，调用时的策略结果另记于对应项目。
+
+## Entities
+
+**3. 核心表数据字典。**
+
+| 表 | 主字段与约束 | 索引及关联 |
+| --- | --- | --- |
+| `users` | `id`、`username`、`real_name`、`account_kind`（ADMIN/TEACHER/STUDENT）、`password_hash`、`is_active`、`skills_json`（标签数组）、`weekly_hours`（非负）、`created_at`。项目组长不是全局账号类型。 | 唯一 `username`。仅后端认证访问密码哈希；前端用户 DTO 不含私有字段。 |
+| `courses` | `id`、`course_code`、`course_name`、`semester`、`teacher_id`、`timezone`、`created_at`。 | FK `teacher_id → users`；同学期课程代码唯一；索引 `(teacher_id, semester)`。 |
+| `course_agent_policies` | `id`、`course_id`、`agent_code`、`access_mode`（OFF/SCAFFOLD_ONLY/FULL）、`policy_version`（从 1 起）、`updated_by`、`updated_at`。缺失政策等同 OFF、版本 0；不保留独立 `is_enabled`。 | FK 指向课程、更新人和角色编码；唯一 `(course_id, agent_code)`。应用只开放 `dev_assistant` 课程写入口，服务端核对任课关系。 |
+| `projects` | `id`、`course_id`、`title`、`raw_requirement`、`current_stage`、`stage_version`、`srs_content_json`、`srs_locked_at`、`architecture_json`、`repo_provider`、`repo_identity`、`git_repo_url`、`webhook_public_key`、`repo_binding_version`、`created_at`、`archived_at`。有写入时冻结字段；不另存会与冻结时间矛盾的锁定布尔值。 | FK 课程；索引 `(course_id, current_stage)`；回调定位用唯一 `webhook_public_key`，公开定位键不是签名密钥。 |
+| `project_members` | `id`、`project_id`、`user_id`、`project_role`（LEADER/MEMBER）、`is_active`、`joined_at`。组长创建项目时同事务写入，首版不支持转移或移除组长。 | 唯一 `(project_id, user_id)`，反向索引 `(user_id, is_active)`；可用活动组长槽唯一约束防重复，再由业务事务保证每个项目始终有组长。 |
+| `tasks` | `id`、`project_id`、`task_code`、`title`、`description`、`acceptance_json`、`assignee_id`、`estimated_hours`、`required_skills_json`、`dependencies_json`、`deliverable_kind`、`status`、`ai_assisted`、`due_at`、`current_submission_id`、`done_at`、`state_version`、`created_at`。JSON 仅存同项目任务编号、准入条目和小体量结构；提交历史单独存。 | 唯一 `(project_id, task_code)`；索引 `(project_id,status,due_at)`、`(assignee_id,project_id)`。负责人必须是本组有效成员，当前提交必须属于该任务；批量派发时验证依赖图。 |
+| `agent_configs` | `id`、`agent_code`、`role_name`、`sdlc_stage`（展示描述）、`goal`、`backstory`、`system_prompt`、`is_active`、`config_version`、`updated_by`、`updated_at`。 | 唯一 `agent_code`；固定五编码。运行保存所用版本和内部快照，配置更新不改历史运行。 |
+| `collaboration_logs` | `id`、`scope`（PLATFORM/COURSE/PROJECT）、`course_id`、`project_id`、`task_id`、`actor_type`（HUMAN/AGENT）、`actor_user_id`、`actor_label`、`agent_code`、`action_type`、`stage`、`event_key`、`summary`、`payload_json`、`created_at`。系统/提供方发出的自动事件注明来源，不混作模型帮助。 | `event_key` 唯一；索引 `(project_id,created_at,id)`、`(course_id,created_at,id)`。关联与作用域一致；人类事件必须有稳定用户 ID，显示名非统计键。追加写，不更新已保存裁决事件。 |
+
+## 4. 配套表数据字典
+
+| 表 | 字段 / 业务约束 | 唯一约束 |
+| --- | --- | --- |
+| `course_enrollments` | `course_id`、`user_id`、`status`、`can_create_project`、`granted_by`、`created_at`、`updated_at`。教师授予有效课程资格，演示环境预置。停用必须先解决活跃小组中的组长或已指派任务等约束。 | `(course_id,user_id)` |
+| `agent_runs` | `run_id`、`project_id`、`agent_code`、`requested_by`、`context_run_id`、可空 `task_id` / `submission_id`、`mode`、`config_version`、可空 `policy_version`、`status`、`input_snapshot_json`、`result_json`、`checkpoint_sync_state`、`created_at`、`updated_at`。工作队列可依据待运行/处理中状态回收，不另加服务。 | `run_id`；索引 `(project_id,status,updated_at)` |
+| `workflow_gates` | `gate_id`、`project_id`、`run_id`、`gate_kind`（SRS_LOCK/WBS_DISPATCH）、`draft_version`、`draft_snapshot_json`、`decision_status`、`decision_by`、`decision_at`、`decision_note`。门禁表当前状态可更新，审计事件只追加；被新版取代的旧候选记 REJECTED 并标记原因。 | `(project_id,gate_kind,draft_version)`；索引 `(project_id,decision_status)` |
+| `task_submissions` | `submission_id`、`project_id`、`task_id`、`version_no`、`submitted_by`、`file_key`、`original_name`、`media_type`、`size_bytes`、`sha256`、`submitted_at`、`note`、`review_status`、`review_revision`、`review_evidence_json`、`reviewed_by`、`reviewed_at`、`due_at_snapshot`。正文和附件元数据不可覆盖；每次复核或打回保留事件快照。 | `(task_id,version_no)` 与 `file_key`；审查更新要求匹配当前提交和审查轮次 |
+| `command_receipts` | `actor_user_id`、`action`、`target_scope`、`idempotency_key`、`request_hash`、`response_json`、`created_at`。相同请求重放只返本条结果；附件请求摘要含文件哈希。 | `(actor_user_id,action,target_scope,idempotency_key)` |
+| `repo_push_events` | `id`、`project_id`、`provider`、`repo_binding_version`、`delivery_key`、`repo_identity`、`branch`、`occurred_at`、`commit_count`、`summary_json`。不保留整份推送请求体或密钥。 | `(project_id,provider,repo_binding_version,delivery_key)`；索引 `(project_id,occurred_at)` |
+
+**跨表外键：** 所有 `project_id` 引用 `projects.id`，课程资格的用户、授权人引用 `users.id`。对 `tasks` 与 `agent_runs` 分别建立 `(project_id,id)`、`(project_id,run_id)` 唯一键，供草案、交付与运行使用同项目的复合外键；`task_submissions` 另须建立 `(project_id,task_id,submission_id)` 唯一键供复合引用。`workflow_gates(project_id,run_id)` 对应本项目运行，`task_submissions(project_id,task_id)` 对应本项目任务；`agent_runs` 的任务、提交和前序运行引用可空，但非空必须匹配同一项目，提交还需匹配所引用任务。`tasks.current_submission_id` 保持可空，在创建提交表后以 `(project_id,id,current_submission_id)` 添加指向交付 `(project_id,task_id,submission_id)` 的复合外键；写入顺序为先有任务、再新增提交、最后更新当前提交指针，不依赖延迟约束。范围权限在查询层仍需独立复核。
+
+**H1 写入版本接口（D-005）：** 学生画像补 `profile_version`；课程资格与项目成员表各补 `row_version`；策略、任务分配、仓库绑定、模板配置复用 `policy_version`、`state_version`、`repo_binding_version`、`config_version`。已有记录的版本从 1 起并随实际变更单调增加；隐式默认策略提供版本 0 的视图并在首次持久化后升为 1。新成员和资格的不存在条件不占用数据库版本，写入后从 1 开始。实际已有库须先与选定仓库的事实比对，再评审迁移，不在本次文档接入自动加列。
+
+## Integrity
+
+**5. 一致性、迁移与删除策略。**
+
+1. **确认与派发。** 锁定项目和门禁，重校验角色、阶段和版本；确认后同事务写冻结基线或整批任务、门禁、审计、回执与图恢复标记。事务失败不能留下半批任务。重放先按当前作用域检查授权，不能绕过已撤销的访问权。
+
+2. **任务与附件。** 文件首先完成私有落盘，随后在业务事务登记新版本、更新当前提交 ID、待审状态及日志。失败后以标记清理未被任何提交引用的临时文件，不能误删历史版本。异步审查通过“任务当前提交 ID + review_revision + 当前待审状态”比对，拒绝迟到结果覆盖。归档与重开写事件，不物理删除历史。
+
+3. **策略与日志。** 教师策略更新提升 `policy_version` 并写课程审计；成功释放辅助结果时重读版本。政策拦截事件不更改任务标志。日志快照去标识和避免原文泄漏，只保留必要业务字段。统计重算使用事件和版本，而非可变姓名。
+
+4. **迁移与种子。** 文档交付不假定存在旧库。如已有 v1.0 数据，先新增表并从有依据的课程/名单原始来源确认成员，不从领任务情况自动授权；清洗策略双字段后迁为单字段，旧交付仅在可确认内容及归属后导入，不伪造审批或历史。应用使用 Alembic 按版本迁移。历史项目正式停用或删除依平台保留政策，首版界面只实现归档和关系停用。
+
+## 6. 统计数据来源
+
+承接、重分配、认领、提交、接受和重新打开任务均追加事件，含成员与任务稳定 ID、当时任务预估和必要版本。按时验收用统计截止时点有效通过的提交版本与该轮截止快照。站内 AI 占比只统计存在 `AI_HELP_DELIVERED` 的成员–任务对；教师禁用拦截不算辅助。报表按查询截止时刻给出结果并说明数据口径，不将估算工时解释为学生实际投入。

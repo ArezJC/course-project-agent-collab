@@ -30,6 +30,8 @@ node scripts/dev.mjs smoke
 
 ## 开发资料
 
+[同仓需求、设计、验收和运维基线](./docs/development/README.md)按 Docs-as-Code 维护。
+
 - [DEV-010 架构与接口](./docs/development/architecture.md)
 - [验收与未验证项](./docs/development/acceptance.md)
 - [需求变更与合并规则](./docs/development/change-management.md)
