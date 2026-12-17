@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.main import COOKIE, create_app
+from app.main import create_app
 from app.schema_v1 import enrollments, events, members, projects, receipts
 from app.seed_demo import seed
 
@@ -38,7 +38,9 @@ def signed_in(world, username):
         response = client.post("/api/auth/login", headers={"Origin": cfg.origin},
                                json={"username": username, "password": password})
         assert response.is_success, response.text
+        assert response.headers["set-cookie"].startswith(cfg.session_cookie_name + "=")
         assert "HttpOnly" in response.headers["set-cookie"]
+        assert "samesite=lax" in response.headers["set-cookie"].lower()
         assert ("Secure" in response.headers["set-cookie"]) == cfg.secure_cookie
         assert "no-store" in response.headers["cache-control"]
         yield client, {"Origin": cfg.origin, "X-CSRF-Token": response.json()["csrf_token"],
@@ -52,7 +54,7 @@ def test_account_context_and_csrf(world):
         assert client.get("/health/ready").status_code == 200
         assert client.post("/api/demo/session").status_code == 404
     with signed_in(world, "demo_leader") as (client, headers):
-        session = client.cookies.get(COOKIE)
+        session = client.cookies.get(cfg.session_cookie_name)
         assert client.get("/api/auth/me").json()["role"] == "STUDENT"
         assert client.get("/api/auth/me").json()["csrf_token"] == headers["X-CSRF-Token"]
         body = {"course_id": info["courses"]["DEMO-A"], "title": "CSRF 检查"}
@@ -62,9 +64,12 @@ def test_account_context_and_csrf(world):
             response = client.post(POST, json={**body, **bad}, headers=headers)
             assert response.status_code == 422
             assert response.json()["code"] == "VALIDATION_ERROR"
-        assert client.post("/api/auth/logout", headers=headers).status_code == 204
+        logout_response = client.post("/api/auth/logout", headers=headers)
+        assert logout_response.status_code == 204
+        assert logout_response.headers["set-cookie"].startswith(cfg.session_cookie_name + "=")
+        assert client.cookies.get(cfg.session_cookie_name) is None
     with TestClient(create_app(cfg), base_url=cfg.origin) as client:
-        client.cookies.set(COOKIE, session)
+        client.cookies.set(cfg.session_cookie_name, session)
         assert client.get("/api/auth/me").status_code == 401
 
 
@@ -142,13 +147,13 @@ def test_create_atomic_replay_and_same_course_isolation(world):
 
 
 def test_concurrent_replay(world):
-    _, engine, _, info = world
+    cfg, engine, _, info = world
     body = {"course_id": info["courses"]["DEMO-A"], "title": "并发回执 " + uuid4().hex}
     with (
         signed_in(world, "demo_leader") as (first_client, first_headers),
         signed_in(world, "demo_leader") as (second_client, second_headers),
     ):
-        assert first_client.cookies.get(COOKIE) != second_client.cookies.get(COOKIE)
+        assert first_client.cookies.get(cfg.session_cookie_name) != second_client.cookies.get(cfg.session_cookie_name)
         second_headers["Idempotency-Key"] = first_headers["Idempotency-Key"]
         barrier = Barrier(2)
 

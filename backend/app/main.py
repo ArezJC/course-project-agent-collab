@@ -20,7 +20,6 @@ from .schema_v1 import courses, enrollments, events, members, projects, receipts
 from .security import constant_match, digest, good_token, password_hash, session_token, verify_password
 
 LOG = logging.getLogger(__name__)
-COOKIE = "course_session"
 CREATE = "PROJECT_CREATE"
 FIRST_STAGE = "REQUIREMENT"
 KEY_RE = re.compile(r"[A-Za-z0-9._:-]{1,128}", re.ASCII)
@@ -59,7 +58,7 @@ def require_origin(req: Request, settings: Settings) -> None:
 
 
 def read_actor(conn: Connection, req: Request, settings: Settings, lock: bool = False):
-    token = req.cookies.get(COOKIE)
+    token = req.cookies.get(settings.session_cookie_name)
     if not good_token(token):
         raise ApiError(401, "SIGN_IN_REQUIRED", "Please sign in")
     query = (sa.select(users.c.id, users.c.username, users.c.real_name, users.c.account_kind)
@@ -171,7 +170,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not matches or actor is None or not actor["is_active"]:
                 raise ApiError(401, "INVALID_CREDENTIALS", "Invalid username or password")
             token = session_token()
-            old = request.cookies.get(COOKIE)
+            old = request.cookies.get(cfg.session_cookie_name)
             if good_token(old):
                 conn.execute(sessions.delete().where(
                     sessions.c.token_hash == digest(cfg.secret, "session", old),
@@ -180,7 +179,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             conn.execute(sessions.insert().values(token_hash=digest(cfg.secret, "session", token),
                          user_id=actor["id"], created_at=current,
                          expires_at=current + timedelta(seconds=cfg.ttl)))
-        response.set_cookie(COOKIE, token, path="/", max_age=cfg.ttl, httponly=True,
+        response.set_cookie(cfg.session_cookie_name, token, path="/", max_age=cfg.ttl, httponly=True,
                             secure=cfg.secure_cookie, samesite="lax")
         return actor_dto(actor, token, cfg)
 
@@ -199,7 +198,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 sessions.c.token_hash == digest(cfg.secret, "session", token),
             ))
         response = Response(status_code=204)
-        response.delete_cookie(COOKIE, path="/", secure=cfg.secure_cookie, httponly=True,
+        response.delete_cookie(cfg.session_cookie_name, path="/", secure=cfg.secure_cookie, httponly=True,
                                samesite="lax")
         return response
 

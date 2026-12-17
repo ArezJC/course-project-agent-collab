@@ -16,6 +16,8 @@ An unresolved creation attempt retains its key for the same normalized draft dur
 
 Vite development listens on loopback at port 5173 by default and forwards `/api` to `http://127.0.0.1:8000`. Set backend `APP_ORIGIN` to the exact browser origin shown by Vite. Configure `VITE_API_PROXY` when the internal API port is different. Serve `frontend/dist/` at the same origin as the backend `/api` in the review deployment. Standard deployment requires HTTPS and Secure cookies; do not weaken those settings to serve a public local demo.
 
+For concurrent worktrees, prefer the [whole-stack local workflow](../docs/development/local-development.md). For standalone Vite with a separate local API, use a different Vite port in each worktree (`npm run dev -- --port 5174 --strictPort` is an example), and a matching `APP_ORIGIN` and `VITE_API_PROXY`; do not send a different Vite origin to an API launched with the Compose origin.
+
 ## Verification
 
 - `npm run test` executes the isolated client protocol and idempotency tests with synthetic responses. This is not database, browser, or live backend integration evidence.

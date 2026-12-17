@@ -4,7 +4,7 @@
 
 - 浏览器：Vue 3、TypeScript、Element Plus；显示真实后端数据和状态。界面默认简体中文，可切换英文和主题。用户输入的项目内容仍保持原文。
 - 业务：FastAPI、SQLAlchemy、Alembic。MySQL 8.4 为业务库；本阶段没有 SQLite 备选模式。环境脚本只生成本地虚构演示凭据。
-- 本地组合：`db`、`migrate`、`api`、`web`，并由 `seed` 单独初始化演示库。只有网页入口绑定 `127.0.0.1:8080`，不直接向宿主机暴露数据库/API。
+- 本地组合：`db`、`migrate`、`api`、`web`，并由 `seed` 单独初始化演示库。网页入口只发布到 `127.0.0.1` 的本工作树端口，数据库和 API 不公开。[多工作树启动说明](./local-development.md)用于独立 Compose 作业、端口、APP_ORIGIN 与开发会话。
 
 ## 业务与会话
 
