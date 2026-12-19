@@ -1,6 +1,6 @@
 # 《基于角色分工的课程项目智能体协作管理系统》数据库设计说明书
 
-**目标基线 H1.1 + [CR-002](./00-decisions.md#cr-002)。** 本文描述规划目标，不代表已实现、部署或通过验收。实施证据见 [DEV-010 验收记录](./acceptance.md)；维护顺序见 [变更规则](./change-management.md)。
+**目标基线 H1.1 + [CR-002](./00-decisions.md#cr-002) + [CR-003](./00-decisions.md#cr-003)。** 本文描述规划目标，不代表已实现、部署或通过验收。实施证据见 [DEV-010 验收记录](./acceptance.md)；维护顺序见 [变更规则](./change-management.md)。
 
 [动作与写入边界](./03-contracts.md#write-rules) · [验收用例](./05-acceptance.md#traceability) · [存储和部署](./06-operations.md)
 
@@ -8,7 +8,7 @@
 
 采用 InnoDB、utf8mb4，业务时间存 UTC 的 DATETIME(6)，课程设置 IANA 时区用于截止时间展示和周报。业务主键用 BIGINT，外键列与被引用列类型一致；外部可见的运行、交付、回调标识采用不透明独立标识。列名使用蛇形命名，JSON 字段用 `_json` 后缀；受约束的枚举在数据库与 API 层双重验证。密码仅存哈希；API Key、签名密钥与会话签名材料放服务端密钥配置，不进业务表。
 
-**目标规模为 8 张核心表、6 张业务配套表和 1 张会话表**，共 15 张应用表，另计 Alembic 自管的版本表。核心表保留原七类实体，并加入 `project_members`，避免用领任务情况反推项目成员。单独 SQLite 文件仅存 LangGraph 检查点，无权作为业务事实源。私有附件保存在实际文件卷，业务库记录不可猜测的文件键和内容摘要。
+**目标规模为 8 张核心表、8 张业务配套表和 1 张会话表**，共 17 张应用表，另计 Alembic 自管的版本表。核心表保留原七类实体，并加入 `project_members`，避免用领任务情况反推项目成员。单独 SQLite 文件仅存 LangGraph 检查点，无权作为业务事实源。私有附件保存在实际文件卷，业务库记录不可猜测的文件键和内容摘要。
 
 ### DEV-010
 
@@ -17,7 +17,7 @@
 | 类别 | 已建模 | 目标新增 |
 | --- | --- | --- |
 | 核心 | `users`、`courses`、`projects`、`project_members`、`collaboration_logs` | `course_agent_policies`、`tasks`、`agent_configs` |
-| 业务配套 | `course_enrollments`、`command_receipts` | `agent_runs`、`workflow_gates`、`task_submissions`、`repo_push_events` |
+| 业务配套 | `course_enrollments`、`command_receipts` | `agent_runs`、`workflow_gates`、`task_submissions`、`repo_push_events`、`model_budgets`、`model_attempts` |
 | 认证 | `browser_sessions` | 沿用 |
 
 已有表也只有阶段字段。例如 `projects` 已有 `srs_locked_at` 和 `stage_version`，尚无冻结正文。审计表目前仅允许 PROJECT、HUMAN 且操作者非空。后续迁移需先补正文、运行、门禁及审计主体约束，再允许写智能体事件。未建任务和提交表前，不提前创建指向它们的外键。历史版本保持不动，新迁移分别验证空库安装和已有立项数据升级。
@@ -31,6 +31,8 @@
 - `projects` 1:N `tasks`、`agent_runs`、`workflow_gates` 和推送事件；`tasks` 1:N `task_submissions`。
 
 - `agent_configs` 按稳定角色编码为运行提供有版本的定义；`collaboration_logs` 记录平台级、课程级或项目级事件。项目视图只查询本项目事件；课程政策更改保留课程事件，调用时的策略结果另记于对应项目。
+
+- 主运行 1:N model_attempts。每次付费尝试指向 [29](./29-token-governance.md) 的六条预算记录。按次明细是用量与费用依据，预算行保存限额、已用和在途计数。用量与业务裁决分开，平台趋势只从实际尝试汇总，不合计各维度余额。
 
 ## Entities
 
@@ -52,17 +54,19 @@
 | 表 | 字段 / 业务约束 | 唯一约束 |
 | --- | --- | --- |
 | `course_enrollments` | `course_id`、`user_id`、`status`、`can_create_project`、`granted_by`、`created_at`、`updated_at`。教师授予有效课程资格，演示环境预置。停用必须先解决活跃小组中的组长或已指派任务等约束。 | `(course_id,user_id)` |
-| `agent_runs` | `run_id`、`project_id`、`agent_code`、`requested_by`、`context_run_id`、可空 `task_id` / `submission_id`、`mode`、`input_revision`、`config_version`、`output_schema_version`、可空 `policy_version`、`status`、`input_snapshot_json`、`result_json`、`collaboration_json`、`attempts_json`、`checkpoint_sync_state`、`checkpoint_revision`、`created_at`、`updated_at`。需求与规划分别在项目锁内按角色递增输入版本，运行快照固化适用的冻结版本或审查轮次，重放沿用原记录。 | 主键 `run_id`，唯一 `(project_id,agent_code,input_revision)`，其他无需版本的运行可为空。索引 `(project_id,status,updated_at)` |
+| `agent_runs` | `run_id`、`project_id`、`agent_code`、`requested_by`、`context_run_id`、可空 `task_id` / `submission_id`、`mode`、`input_revision`、`config_version`、`output_schema_version`、可空 `policy_version`、`status`、`input_snapshot_json`、`result_json`、`collaboration_json`、`checkpoint_sync_state`、`checkpoint_revision`、`created_at`、`updated_at`。需求与规划分别在项目锁内按角色递增输入版本，运行快照固化适用的冻结版本或审查轮次，重放沿用原记录。 | 主键 `run_id`，唯一 `(project_id,agent_code,input_revision)`，其他无需版本的运行可为空。索引 `(project_id,status,updated_at)` |
 | `workflow_gates` | `gate_id`、`project_id`、`run_id`、`gate_kind`（SRS_LOCK/WBS_DISPATCH）、`draft_version`、`draft_snapshot_json`、`decision_status`、`decision_by`、`decision_at`、`decision_note`。被取代的候选记 REJECTED 并标明系统取代，不伪造人工裁决。 | 主键 `gate_id`，唯一 `(project_id,gate_kind,draft_version)` 和 `(run_id,gate_kind)`。另以待决槽保证同项目同类至多一件待决。 |
 | `task_submissions` | `submission_id`、`project_id`、`task_id`、`version_no`、`submitted_by`、`file_key`、`original_name`、`media_type`、`size_bytes`、`sha256`、`submitted_at`、`note`、`review_status`、`review_revision`、`review_evidence_json`、`reviewed_by`、`reviewed_at`、`due_at_snapshot`。正文和附件元数据不可覆盖；每次复核或打回保留事件快照。 | `(task_id,version_no)` 与 `file_key`；审查更新要求匹配当前提交和审查轮次 |
 | `command_receipts` | `actor_user_id`、`action`、`target_scope`、`idempotency_key`、`request_hash`、`response_json`、`created_at`。相同请求重放只返本条结果；附件请求摘要含文件哈希。 | `(actor_user_id,action,target_scope,idempotency_key)` |
 | `repo_push_events` | `id`、`project_id`、`provider`、`repo_binding_version`、`delivery_key`、`repo_identity`、`branch`、`occurred_at`、`commit_count`、`summary_json`。不保留整份推送请求体或密钥。 | `(project_id,provider,repo_binding_version,delivery_key)`；索引 `(project_id,occurred_at)` |
+| `model_budgets` | budget_id、范围、对象、周期、限额版、Token 与微元上限、两类已用与预留、告警、冻结标记。服务端决定范围，禁止客户端传入 | (scope,scope_key,period_start)，同范围同对象禁止周期重叠 |
+| `model_attempts` | 主运行、序号、执行角色、步骤、供应商和模型、策略与费率快照、额度外键、发送意图、预留、实耗及核账状态。禁止保存密钥和正文 | (run_id,attempt_no)，供应商账号内非空请求号唯一 |
 
 **会话表** `browser_sessions` 以 `token_hash` 为主键，`user_id` 引用账号，记录 `created_at` 与带索引的 `expires_at`。只保存会话摘要。读取时要求未过期且账号有效，注销删除当前记录。课程与项目权限在请求时另查。
 
 **门禁并发**：参照现有活动组长唯一约束，待决槽在 PENDING_CONFIRM 时为 1，其他状态为空，唯一键为 `(project_id,gate_kind,pending_slot)`。同事务先关闭旧候选再插入新版。需求与规划草案各用对应运行的输入版本，允许追问使版本号不连续。人工裁决要求操作者与时间，系统取代保留来源与时间，排除在个人协作计数之外。 有图时门禁变化按 [15](./15-agents.md) 更新对应运行的同步版本与待同步标记。
 
-**协作一致性**。复用 agent_runs，不增加应用表。见 [24 的有界记录](./24-context.md)。主责角色及输入版本唯一，咨询不另占输入序号。按运行加锁并条件追加，(run_id, seq) 为文档内逻辑唯一键，由服务验证。协作启用后的门禁快照保留最终 candidate_id。发布事务核对 AGREED、轮次、候选与绑定业务版本，并同时提交门禁、运行终态、事件和待同步标记。恢复不能从咨询消息推导出已采纳。
+**协作一致性**。协作消息复用 agent_runs，计费单独使用上述两张配套表。见 [24 的有界记录](./24-context.md)。主责角色及输入版本唯一，咨询不另占输入序号。按运行加锁并条件追加，(run_id, seq) 为文档内逻辑唯一键，由服务验证。协作启用后的门禁快照保留最终 candidate_id。发布事务核对 AGREED、轮次、候选与绑定业务版本，并同时提交门禁、运行终态、事件和待同步标记。恢复不能从咨询消息推导出已采纳。
 
 **跨表外键**：所有非空 `project_id` 引用 `projects.id`，课程资格的用户、授权人引用 `users.id`。对 `tasks` 与 `agent_runs` 分别建立 `(project_id,id)`、`(project_id,run_id)` 唯一键，供草案、交付与运行使用同项目的复合外键。`task_submissions` 以 `submission_id` 为主键，另须建立 `(project_id,task_id,submission_id)` 唯一键供复合引用。`workflow_gates(project_id,run_id)` 对应本项目运行，`task_submissions(project_id,task_id)` 对应本项目任务。`agent_runs` 的任务、提交和前序运行引用可空，但非空必须匹配同一项目，提交非空时任务必填并与提交匹配。`tasks.current_submission_id` 保持可空，在创建提交表后以 `(project_id,id,current_submission_id)` 添加指向交付 `(project_id,task_id,submission_id)` 的复合外键。写入顺序为先有任务、再新增提交、最后更新当前提交指针。范围权限在查询层仍需独立复核。
 

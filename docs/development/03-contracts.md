@@ -1,6 +1,6 @@
 # 《基于角色分工的课程项目智能体协作管理系统》系统详细设计说明书
 
-**目标基线 H1.1 + [CR-002](./00-decisions.md#cr-002)。** 本文描述规划目标，不代表已实现、部署或通过验收。实施证据见 [DEV-010 验收记录](./acceptance.md)；维护顺序见 [变更规则](./change-management.md)。
+**目标基线 H1.1 + [CR-002](./00-decisions.md#cr-002) + [CR-003](./00-decisions.md#cr-003)。** 本文描述规划目标，不代表已实现、部署或通过验收。实施证据见 [DEV-010 验收记录](./acceptance.md)；维护顺序见 [变更规则](./change-management.md)。
 
 [需求编号](./01-srs.md#requirements) · [数据与事务](./04-data-model.md#integrity) · [测试追踪](./05-acceptance.md#traceability)
 
@@ -103,11 +103,18 @@
 - **摘要规则：** 项目内命令以项目为回执范围，摘要包含动作和规范化目标路径中的全部对象 ID，防止同键误取其他门禁或提交的响应。JSON 写入取按字段规范化的业务体和作用域；multipart 只比较业务字段及文件内容 SHA-256，不把 boundary 或传输头列入。新文件字节即新提交。身份与授权不能取自提交文件名、模型输出或用户请求体。
 - **错误边界：** 未登录或凭据失效 401；可见对象但无动作权 403；不可见或不存在对象 404；业务状态、草案版本和幂等冲突 409；HTTP 写条件失败 412、缺少写条件 428；格式 400/422、体积 413、类型 415。示例稳定码：`POLICY_BLOCKED`（403）、`DEPENDENCY_BLOCKED`、`DRAFT_VERSION_CONFLICT`、`IDEMPOTENCY_MISMATCH`（409），`VERSION_CONFLICT`（412）。输出包含 `code`、`message`、`request_id` 及授权范围内的 `details`，不暴露密钥、附件私有路径或内部栈。参考 [RFC 9110 §13.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1) 与 [RFC 6585 §3](https://www.rfc-editor.org/rfc/rfc6585.html#section-3)。
 
+## 模型外发与计费边界
+
+在真实步骤执行前由服务依次读取当前授权、[路由策略](./30-model-routing.md)、供应商许可和用量上界。先锁业务范围及运行，再锁额度并提交发送意图。角色、审批和提交的幂等键不能代替 (run_id,attempt_no) 计费标识。按 [29](./29-token-governance.md) 结算后再校验可交付性。账单核对不创建新业务命令，业务回滚不抹去实际费用。
+
+- 受理后因余额不足、无合规候选或结果未知，按 [27](./27-guardrails.md) 返回运行原因 BUDGET、NO_ROUTE 或 OUTCOME_UNKNOWN。仍须遵循正式审查转人工与督导保留规则告警的处置。已撤权者不能凭失败原因取得内部信息。
+- 只接受业务输入。客户端提交模型、凭据、地址、费率、配额或切换开关均拒绝为 422。模型停用或替换由部署负责人控制，U13 的角色配置写入不能更改这些设置。
+
 ## API
 
 **5. REST 与 SSE 接口。**
 
-路径表中的 `P` 表示 `/api/projects/{project_id}`。写操作均检查当前作用域，关键写入按 [Write Rules](#write-rules) 约定执行。下面是 H1.1 + CR-002 目标接口，不与 v1.0 的任意状态 PATCH 并存。账号及基础档案管理见 [CR-001](./07-baseline-review.md#cr-001)。
+路径表中的 `P` 表示 `/api/projects/{project_id}`。写操作均检查当前作用域，关键写入按 [Write Rules](#write-rules) 约定执行。下面是 H1.1 + CR-002 + CR-003 目标接口，不与 v1.0 的任意状态 PATCH 并存。账号及基础档案管理见 [CR-001](./07-baseline-review.md#cr-001)。
 
 | 方法与路径 | 输入 / 输出要点 | 使用者 |
 | --- | --- | --- |
@@ -125,6 +132,7 @@
 | POST P/stage-actions | `START_QA`、`ARCHIVE`、`RETURN_FOR_REWORK`；按动作需要结题评价或整改理由/任务。 | 项目组长发起；任课教师裁决 |
 | GET P/timeline；GET P/stats | 分页返回项目时间轴、统计口径和截止时间。 | 本项目成员、本课程教师 |
 | GET /api/admin/agent-configs；PUT /api/admin/agent-configs/{agent_code} | 版本化配置和启停；不改固定编码、门禁规则或权限。 | 平台管理员 |
+| GET /api/admin/model-usage | 只读平台 UTC 日汇总、执行角色、供应商与模型分组、确认用量、预留及待核账提示，字段见 [14](./14-api-guide.md) | 仅平台管理员，不支持按学生或项目钻取 |
 | PATCH P/repository；POST /api/webhooks/{provider}/{project_key} | 绑定仓库；验签成功、匹配绑定仓库后接收推送。 | 组长绑定；已验证提供方回调 |
 
 SSE 发送 `progress`、通过授权与校验后可展示的 `content`、`result_ready`、`error` 和 `heartbeat`。首版断线恢复采用 **GET 同一运行的权威快照，再订阅后续事件**，不承诺补发遗漏片段，也不要求持久化流事件序号。若已结束，从 GET 读取经授权的结果；不会重新调用 POST。辅助正文只在授权发布之后可见，结构化草案以最终校验结果为准。运行原因和模式由 GET 返回。真实生成首字计首次可展示的有效内容，不计心跳和一般进度。

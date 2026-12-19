@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "mode": "offline",
+  "currency": "CNY",
+  "rate_unit": "CNY_PER_MILLION_TOKENS",
+  "rates": {
+    "A": {
+      "input": "2",
+      "cached": "0.04",
+      "output": "8"
+    },
+    "B": {
+      "input": "0.20",
+      "cached": "0.20",
+      "output": "2"
+    },
+    "C": {
+      "input": "4.50",
+      "cached": "0.15",
+      "output": "13.50"
+    }
+  },
+  "cases": [
+    {
+      "id": "A1",
+      "profile": "A",
+      "adapter": "deepseek",
+      "input_bound": 6000,
+      "output_bound": 2000,
+      "usage": {
+        "prompt_tokens": 5000,
+        "prompt_cache_hit_tokens": 2000,
+        "prompt_cache_miss_tokens": 3000,
+        "completion_tokens": 1000,
+        "completion_tokens_details": {
+          "reasoning_tokens": 300,
+          "safety_tokens": 10
+        }
+      },
+      "expected": {
+        "reserved_micro": 28000,
+        "reserved_tokens": 8000,
+        "state": "SETTLED",
+        "used_tokens": 6000,
+        "charged_micro": 14080
+      }
+    },
+    {
+      "id": "B1",
+      "profile": "B",
+      "adapter": "bailian",
+      "input_bound": 5000,
+      "output_bound": 1010,
+      "usage": {
+        "prompt_tokens": 4800,
+        "prompt_tokens_details": {
+          "cached_tokens": 1200
+        },
+        "completion_tokens": 900,
+        "completion_tokens_details": {
+          "reasoning_tokens": 200
+        }
+      },
+      "expected": {
+        "reserved_micro": 3020,
+        "reserved_tokens": 6010,
+        "state": "SETTLED",
+        "used_tokens": 5700,
+        "charged_micro": 2760
+      }
+    },
+    {
+      "id": "A2",
+      "profile": "A",
+      "adapter": "deepseek",
+      "input_bound": 6000,
+      "output_bound": 2000,
+      "usage": null,
+      "expected": {
+        "reserved_micro": 28000,
+        "reserved_tokens": 8000,
+        "state": "UNKNOWN",
+        "used_tokens": null,
+        "charged_micro": null
+      }
+    },
+    {
+      "id": "A3",
+      "profile": "A",
+      "adapter": "deepseek",
+      "input_bound": 6000,
+      "output_bound": 2000,
+      "usage": {
+        "prompt_tokens": 5000,
+        "prompt_cache_hit_tokens": 3000,
+        "prompt_cache_miss_tokens": 3000,
+        "completion_tokens": 1000
+      },
+      "expected": {
+        "reserved_micro": 28000,
+        "reserved_tokens": 8000,
+        "state": "UNKNOWN",
+        "used_tokens": null,
+        "charged_micro": null
+      }
+    },
+    {
+      "id": "C1",
+      "profile": "C",
+      "adapter": "deepseek",
+      "input_bound": 100,
+      "output_bound": 30,
+      "usage": {
+        "prompt_tokens": 11,
+        "prompt_cache_hit_tokens": 1,
+        "prompt_cache_miss_tokens": 10,
+        "completion_tokens": 1
+      },
+      "expected": {
+        "reserved_micro": 855,
+        "reserved_tokens": 130,
+        "state": "SETTLED",
+        "used_tokens": 12,
+        "charged_micro": 59
+      }
+    },
+    {
+      "id": "B2",
+      "profile": "B",
+      "adapter": "bailian",
+      "input_bound": 5000,
+      "output_bound": 1010,
+      "usage": {
+        "prompt_tokens": 5000,
+        "completion_tokens": 1020
+      },
+      "expected": {
+        "reserved_micro": 3020,
+        "reserved_tokens": 6010,
+        "state": "SETTLED",
+        "used_tokens": 6020,
+        "charged_micro": 3040,
+        "freeze": true
+      }
+    }
+  ]
+}
