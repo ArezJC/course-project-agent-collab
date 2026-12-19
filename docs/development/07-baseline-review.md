@@ -2,6 +2,8 @@
 
 2026-12-19 · 集成维护 · 核对起点 `5d90d64af15b2cb8b951313bdeafa349c7dedfb6`
 
+本文保留首次核对时的发现。后续已补 [Python 依赖锁](../../backend/README.md)，并在 WSL Podman 完成 MySQL 和 HTTP 开发自查，最新状态见[验收记录](./acceptance.md)。
+
 **结论**：可以继续开发 DEV-010 之后的需求草案子项。当前无法据此宣称已完成智能体协作、课程治理或系统验收。历史材料用于查异，规划按 [01](./01-srs.md) 解释，运行能力查 [DEV-010](./architecture.md) 和[实测记录](./acceptance.md)。
 
 ## 六份 v1.0 原稿与同仓版本的差异

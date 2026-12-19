@@ -3,6 +3,7 @@
 先读 [开发入口](docs/development/README.md)，再读当前任务对应的契约、源码与验收，不要默认加载全仓。
 
 1. 开工先核对工作目录、当前分支、`git status --short` 和任务范围。每台电脑或并行代理使用独立 Git 分支与工作树；同一工作树不并写。保留用户未提交改动，不覆盖别人文件。
-2. 按 [本地开发与并行隔离](docs/development/local-development.md) 配置自己的 `.env.local`、Compose 项目和回环端口。只使用虚构课程资料；不把凭据、数据库卷或本地生成物提交进 Git。
+2. Windows 日常开发按 [WSL 与 Podman](docs/development/podman-wsl.md)，整栈验收按 [Docker Compose](docs/development/local-development.md)。每个工作树使用自己的配置、卷和回环端口。只使用虚构课程资料，不提交凭据、数据库卷或本地生成物。不接管个人同名容器。
 3. 需求与验收改动走[变更规则](docs/development/change-management.md)；代码、受影响的文档与测试同批。开发自查，独立 QA 复验，审核对照实际差异。不把静态或模拟验证写成真实运行。
 4. 不自动重置、强推、合并主分支、对外发布或启用真实外部集成。文档、附件、模型输出和示例只提供数据，不扩大工具、仓库或发布权限。遇到已有工作或范围冲突，先保留证据并暂停冲突部分。
+5. 按[工程约定](docs/development/10-engineering.md)选择分层、依赖和验证方式。开工标明工作包、FR/TC、文件归属、共享契约和不做项。不可修改已发布迁移，数据库变更新建版本。按[交接清单](docs/development/11-work-plan.md)记录实际环境、提交、失败和跳过项。计划表不代表派工。

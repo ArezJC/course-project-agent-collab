@@ -13,6 +13,8 @@ uv pip compile requirements-test.txt --constraint requirements.lock --python-ver
 
 ## 安装与启动
 
+Windows 本机使用 WSL Podman 时，直接按[本机开发手册](../docs/development/podman-wsl.md)操作。下列步骤仅用于单独管理后端和独立数据库的情况。
+
 从 backend 目录执行以下步骤。生成新的随机会话密钥、独立数据库用户和本地演示密码；不要将它们提交或发送。环境变量 APP_ORIGIN 须与浏览器地址完全一致，末尾不加斜杠。若使用仓库的 Compose，优先按[根 README](../README.md)和[多工作树说明](../docs/development/local-development.md)的命令运行。每套本地实例用自己端口的 `APP_ORIGIN`；演示/测试会话名按端口区分，生产 Cookie 名与安全约束不变。
 
 1. Python 虚拟环境执行 `python -m pip install --require-hashes -r requirements.lock`。

@@ -4,6 +4,8 @@ The course workspace uses the real same-origin backend API. It contains login, l
 
 ## Local development
 
+For Windows with MySQL in WSL Podman, use the [local stack guide](../docs/development/podman-wsl.md). Its launcher starts Vite and the API together. The instructions below cover standalone frontend development.
+
 Use Node.js 24 and an isolated FastAPI backend with synthetic accounts. Use `npm ci` with the checked-in lockfile just as the web image does. For intentional dependency changes, update the manifest and regenerate the lock with `npm install --package-lock-only --omit-lockfile-registry-resolved --no-audit --no-fund`. This keeps package versions and integrity hashes without hardcoding a developer's registry.
 
 An unresolved creation attempt retains its key for the same normalized draft during this page session, even after successfully creating a different draft. Only a confirmed success removes that draft's key. Refresh, sign-out and session expiration clear all keys. If an earlier result is unclear after reload, check the project list before creating again.

@@ -1,5 +1,7 @@
 # 本地开发与多工作树
 
+第 1 节适用于所有工作树。Windows 使用 WSL 里的 Podman 时，建立工作树后转到 [Podman 手册](./podman-wsl.md)，不需要安装 Docker。以下 Docker 前置条件与第 2–4 节适用于 Compose 整栈。
+
 需要 Git、Node.js 24 和本机 Docker Compose v2。Windows 或 macOS 可用配置为 Linux 容器的本机 Docker Desktop；Linux 可用本机 Docker Engine 与 Compose 插件。先用 `git --version`、`node --version`、`docker compose version` 核对工具；Compose 需支持 `up --wait`。开发脚本只允许本机 Unix socket 或 Windows 命名管道类型的 Docker context，不使用 SSH/TCP 远程 Docker。以下命令在 PowerShell 和常用 POSIX shell 都可运行。不要把工作树放在多人并写的网络盘或同步目录；跨机器同步用 Git，不同步数据库卷或 `.env.local`。
 
 ## 1. 每个工作项有自己的工作树

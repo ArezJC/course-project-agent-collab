@@ -6,7 +6,8 @@
 
 - 浏览器：Vue 3、TypeScript、Element Plus；显示真实后端数据和状态。界面默认简体中文，可切换英文和主题。用户输入的项目内容仍保持原文。
 - 业务：FastAPI、SQLAlchemy、Alembic。MySQL 8.4 为业务库；本阶段没有 SQLite 备选模式。环境脚本只生成本地虚构演示凭据。
-- 本地组合：`db`、`migrate`、`api`、`web`，并由 `seed` 单独初始化演示库。网页入口只发布到 `127.0.0.1` 的本工作树端口，数据库和 API 不公开。[多工作树启动说明](./local-development.md)用于独立 Compose 作业、端口、APP_ORIGIN 与开发会话。
+- [Windows 本机开发](./podman-wsl.md)通过 Vite 代理到 Uvicorn，后端经本地通道连接 WSL 内的 Podman MySQL。仅使用回环端口，开发卷和临时库分离。
+- [Compose 整栈](./local-development.md)由 `db`、`migrate`、`api`、`web` 组成，`seed` 单独初始化演示库。网页入口只发布到 `127.0.0.1` 的本工作树端口，数据库和 API 不映射到宿主。
 
 ## 业务与会话
 
