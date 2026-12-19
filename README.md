@@ -4,7 +4,7 @@
 
 ## 拉取后本地开发
 
-在本地 Codex 打开自己的工作树目录，入口为 [AGENTS.md](./AGENTS.md) 和 [开发入口](./docs/development/README.md)。Windows、macOS 和 Linux 的 Docker、工作树、分支与隔离规则见[本地开发与并行隔离](./docs/development/local-development.md)。
+在本地 Codex 打开自己的工作树目录，入口为 [AGENTS.md](./AGENTS.md) 和 [开发入口](./docs/development/README.md)。先看[技术选型和工程约定](./docs/development/10-engineering.md)及[开发顺序与交接](./docs/development/11-work-plan.md)，再按环境选下面一条路径。
 
 从空目录开始：
 
@@ -13,7 +13,19 @@ git clone https://github.com/ArezJC/course-project-agent-collab.git
 cd course-project-agent-collab
 ~~~
 
-使用本机 Docker Compose v2 和 Node.js 24，在一个独立的工作树根目录运行。如同机已有其他实例，选不同项目名与未占用的回环端口。
+### Windows 日常开发 · WSL 2 + Podman
+
+按[本机手册](./docs/development/podman-wsl.md)首次安装依赖并初始化一次开发卷，随后在独立工作树根目录运行下列命令。应用使用 Windows 的 Node 24 和 Python 3.12，数据库使用 WSL 本机的 MySQL 8.4 镜像。无需个人数据库的口令。
+
+~~~powershell
+node scripts/podman.mjs dev
+~~~
+
+按输出地址打开页面。独立集成测试用 `node scripts/podman.mjs test`，跨端烟测用 `node scripts/podman.mjs smoke`，均使用独立临时库。停止 dev 后保留该工作树的开发卷。
+
+### Docker Compose 整栈验证
+
+按[本地开发与并行隔离](./docs/development/local-development.md)准备 Docker Compose v2 和 Node.js 24。以下为首次空库流程，再次启动跳过初始化和 seed。如同机已有其他实例，选不同项目名与未占用的回环端口。
 
 ~~~sh
 node scripts/init-local-env.mjs --project cpac-workbench --port 8080
