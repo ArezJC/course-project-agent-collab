@@ -37,4 +37,4 @@ node scripts/dev.mjs smoke
 - [验收与未验证项](./docs/development/acceptance.md)
 - [需求变更与合并规则](./docs/development/change-management.md)
 
-阶段源码不能替代部署或验收结果。真实 npm/Vue 构建、Compose/MySQL、浏览器及多实例并启的验证状态以验收记录为准。前端使用已提交的锁文件和 `npm ci`，Python 传递依赖与镜像摘要尚未冻结。
+阶段源码不能替代部署或验收结果。真实 npm/Vue 构建、Compose/MySQL、浏览器及多实例并启的验证状态以验收记录为准。前端使用 `npm ci`，Python 运行与测试依赖分别锁定并校验哈希。镜像系列标签尚未固定摘要。

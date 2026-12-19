@@ -1,12 +1,21 @@
 # DEV-010 后端
 
-需要 Python 3.12、MySQL 8.4，以及已单独创建的 utf8mb4 数据库。仅实现身份、可见课程与项目、立项、项目角色、初始审计与幂等。配置测试、离线迁移与真实数据库验证分别见[验收记录](../docs/development/acceptance.md)。依赖文件固定直接依赖，尚未生成可重现的传递依赖哈希锁。当前不面向公网部署。
+需要 Python 3.12、MySQL 8.4，以及已单独创建的 utf8mb4 数据库。仅实现身份、可见课程与项目、立项、项目角色、初始审计与幂等。配置测试、离线迁移与真实数据库验证分别见[验收记录](../docs/development/acceptance.md)。当前不面向公网部署。
+
+## 依赖管理
+
+在 backend 目录维护 `requirements.txt` 和 `requirements-test.txt` 中的直接依赖。仅在变更依赖时执行下列命令，先生成运行锁，再约束测试环境使用同一组运行依赖。核对版本变化并提交两份锁。镜像只安装运行锁。
+
+~~~sh
+uv pip compile requirements.txt --python-version 3.12 --universal --generate-hashes --no-header --output-file requirements.lock
+uv pip compile requirements-test.txt --constraint requirements.lock --python-version 3.12 --universal --generate-hashes --no-header --output-file requirements-test.lock
+~~~
 
 ## 安装与启动
 
 从 backend 目录执行以下步骤。生成新的随机会话密钥、独立数据库用户和本地演示密码；不要将它们提交或发送。环境变量 APP_ORIGIN 须与浏览器地址完全一致，末尾不加斜杠。若使用仓库的 Compose，优先按[根 README](../README.md)和[多工作树说明](../docs/development/local-development.md)的命令运行。每套本地实例用自己端口的 `APP_ORIGIN`；演示/测试会话名按端口区分，生产 Cookie 名与安全约束不变。
 
-1. Python 虚拟环境执行 `python -m pip install -r requirements.txt`。
+1. Python 虚拟环境执行 `python -m pip install --require-hashes -r requirements.lock`。
 2. 设置 `DATABASE_URL=mysql+pymysql://USER:ENCODED_PASSWORD@HOST:3306/course_project_demo?charset=utf8mb4`；设置 `APP_ORIGIN=http://127.0.0.1:8080`、`APP_ENV=local_demo`、`APP_SESSION_SECRET` 为至少 32 字节随机量。数据库名字须以 _demo 结尾。
 3. 先用 `python -m alembic upgrade head --sql` 预览初始建表语句。核对连接目标和权限后，在独立空演示库执行 `python -m alembic upgrade head`。应用与迁移均按 `APP_ENV` 校验库名后缀，未指定时按生产环境检查。库名只能放在 URL 路径，不能用查询参数 `db` 或 `database` 覆写。后缀不证明数据库归属。MySQL DDL 不保证整个版本原子提交，迁移失败时核查已创建对象与错误，不盲目重跑或删除非演示数据。
 4. 设 `DEMO_PASSWORD`（12–512 字符），运行 `python -m app.seed_demo`，只允许独立空演示库。无需也没有 HTTP 演示切换口；用样例账号正常登录：demo_admin、demo_teacher、demo_teacher_b、demo_leader、demo_member、demo_outside。
@@ -16,7 +25,7 @@
 
 ## 验收证据
 
-通过 `python -m pip install -r requirements-test.txt` 安装测试依赖。无数据库时运行 `python -m pytest -q tests/test_config.py tests/test_migration.py`，只检查配置与离线 SQL 生成。
+通过 `python -m pip install --require-hashes -r requirements-test.lock` 安装测试依赖。无数据库时运行 `python -m pytest -q tests/test_config.py tests/test_migration.py`，只检查配置与离线 SQL 生成。
 
 集成测试需要独立、空、名称以 `_test` 收尾的 MySQL 数据库。**迁移前**设置 `APP_ENV=test`、该库的 `DATABASE_URL`、测试 `APP_SESSION_SECRET` 与 `APP_ORIGIN`（例如 `http://127.0.0.1:8080`），再执行 `python -m alembic upgrade head` 和 `python -m pytest -q -rs`。测试自行写入虚构数据，勿先运行演示种子，重复执行前另建空库。可将测试 APP_ORIGIN 配为 https://127.0.0.1:8080 单独检查安全 Cookie。TestClient 不等于浏览器端到端验收。
 
