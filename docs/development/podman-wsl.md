@@ -4,7 +4,7 @@
 
 ## 1. 环境检查
 
-在工作树根目录打开 PowerShell。首次准备 Python 3.12、uv、Node.js 24、npm、Git。WSL 需要普通用户、Python 3 和本地 rootless Podman。下面只检查版本、用户和镜像。
+在工作树根目录打开 PowerShell。首次准备 Python 3.12、uv、Node.js 24、npm、Git。WSL 需要普通用户、Python 3 和本地 rootless Podman。下面只检查版本、用户和镜像。 若终端只有 node 找不到 npm.cmd，用 `Get-Command node,npm.cmd` 检查是否来自预期环境。使用 fnm 等版本管理器时打开已初始化它的 PowerShell 再核对版本，无需改系统 PATH。
 
 ~~~powershell
 git status --short --branch

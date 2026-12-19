@@ -11,7 +11,7 @@
 | 受理协作路径 | 受理事务保存初始状态和绝对截止时刻 | PREPARING，轮次与序号均为 0，排队或重启不延时 |
 | PREPARING | 已有普通追问或规则处理完毕且无需咨询 | NOT_REQUIRED，仅限不产生可审批候选的路径，保存实际原因，不得据此开协作门禁 |
 | PREPARING | 第一版可供复核 | REVIEWING，登记第 1 轮候选、快照和请求 |
-| REVIEWING | AGREE 覆盖全部必核项及请求代号，证据与规则均通过 | AGREED，记录意见及对应候选。仍须走独立发布检查 |
+| REVIEWING | AGREE 的 checked 逐项覆盖快照且 refs 覆盖全部请求代号，证据与规则均通过 | AGREED，记录意见及对应候选。仍须走独立发布检查 |
 | REVIEWING | 首轮 REVISE，有现成事实可修正 | REVISING，记录缺口、依据和修改建议 |
 | REVISING | 主责按事实修正并说明差异，或举出反证 | REVIEWING，保留原版本，新建第 2 轮快照和请求。重申原话且无新依据直接转人工 |
 | PREPARING、REVIEWING 或 REVISING | 任一轮 ESCALATE、末轮仍分歧、缺少外部事实或无法完整装入必核项 | NEEDS_HUMAN，保留争点、可见依据与一个具体问题，不开新门禁 |

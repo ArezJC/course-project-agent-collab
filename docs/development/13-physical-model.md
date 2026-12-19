@@ -85,16 +85,18 @@ agent_runs
 workflow_gates
   gate_id V64 PK, project_id B, run_id V64, gate_kind E(SRS_LOCK,WBS_DISPATCH)
   draft_version I, draft_snapshot_json J, decision_status E(PENDING_CONFIRM,ACCEPTED,REJECTED)
-  pending_slot I? GENERATED, decision_by B?, decision_at T?, decision_note V1000?
+  pending_slot I? GENERATED, accepted_slot I? GENERATED, decision_by B?, decision_at T?, decision_note V1000?
 ~~~
 
 - 配置编码限定 [15](./15-agents.md) 的五项，课程策略只允许 dev_assistant，唯一键 (course_id,agent_code)。运行和策略引用稳定编码。配置初始化可无更新人，之后记录管理员；策略更新人必须是任课教师。未写策略时返回虚拟版本 0、OFF。
 - 运行唯一键 (project_id,run_id)、(project_id,agent_code,input_revision)，索引 (project_id,status,updated_at)。前序运行必须同项目同角色。需求和规划输入版本必填，在项目锁内按角色取当前最大值加一，运行历史不可物理删除。定时督导可无 requested_by，快照注明触发来源。输入快照保存适用配置版本、内部配置快照、适用的冻结版本、审查轮次、检查编号映射、必要上下文引用和输入摘要，禁止保存密钥。图线程可由稳定运行 ID 派生。
 - 真实调用尝试只在 model_attempts 记录，序号不可复用。`result_json` 存输出来源和授权交付快照，API 不返回内部尝试记录。检查点版本从 0 递增，按运行和版本条件确认。
 - collaboration_json 为 [24](./24-context.md) 的受限版本化对象。协作运行受理时同事务写 PREPARING、round=0、last_seq=0、角色配置版本与绝对截止时刻，消息按 [23](./23-messages.md) 序号追加。按主键读取，无需对 JSON 全文检索。保护历史空值，禁止回填虚假同意。
-- 门禁引用 (project_id,run_id)。唯一键 (run_id,gate_kind)、(project_id,gate_kind,draft_version)、(project_id,gate_kind,pending_slot)，待决槽为 1，其余 NULL。待决时无决定人和时间，人工操作必须两者齐备。系统取代时记录时间和来源。驳回意见与系统取代原因不得混计。
+- 门禁引用 (project_id,run_id)。唯一键 (run_id,gate_kind)、(project_id,gate_kind,draft_version)、(project_id,gate_kind,pending_slot)、(project_id,gate_kind,accepted_slot)。两槽分别仅在待决、采纳时为 1，其余 NULL，升级前核对 [04](./04-data-model.md) 冻结一致性。待决时无决定人和时间，人工操作必须两者齐备。系统取代时记录时间和来源。驳回意见与系统取代原因不得混计。
 
 ### 任务、交付、审计与回执
+
+acceptance_json 保存 [18](./18-algorithms.md) 确认的 {acceptance_ids, checks, delivery_rules, rule_version}。规则和顺序不可通过改派或重提更新。审核使用同版规则，历史样本缺字段先隔离核实。
 
 ~~~text
 tasks
