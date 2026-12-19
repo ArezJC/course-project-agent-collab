@@ -76,7 +76,8 @@ agent_runs
   run_id V64 PK, project_id B, agent_code V40, requested_by B?, context_run_id V64?
   task_id B?, submission_id V64?, mode E(fixture,live), input_revision I?
   config_version I, output_schema_version V32, policy_version I?, status V32
-  input_snapshot_json J, result_json J?, checkpoint_sync_state V16
+  input_snapshot_json J, result_json J?, attempts_json J?, checkpoint_sync_state V16
+  checkpoint_revision I=0
   created_at T, updated_at T
 workflow_gates
   gate_id V64 PK, project_id B, run_id V64, gate_kind E(SRS_LOCK,WBS_DISPATCH)
@@ -85,7 +86,8 @@ workflow_gates
 ~~~
 
 - 配置编码限定 [15](./15-agents.md) 的五项，课程策略只允许 dev_assistant，唯一键 (course_id,agent_code)。运行和策略引用稳定编码。配置初始化可无更新人，之后记录管理员；策略更新人必须是任课教师。未写策略时返回虚拟版本 0、OFF。
-- 运行唯一键 (project_id,run_id)、(project_id,agent_code,input_revision)，索引 (project_id,status,updated_at)。前序运行必须同项目。需求输入版本必填，按项目锁内当前最大值加一，运行历史不可物理删除。定时督导可无 requested_by，快照注明触发来源。输入快照保存适用配置版本、内部配置快照、必要上下文引用和输入摘要，禁止保存密钥。图线程可由稳定运行 ID 派生。
+- 运行唯一键 (project_id,run_id)、(project_id,agent_code,input_revision)，索引 (project_id,status,updated_at)。前序运行必须同项目同角色。需求和规划输入版本必填，在项目锁内按角色取当前最大值加一，运行历史不可物理删除。定时督导可无 requested_by，快照注明触发来源。输入快照保存适用配置版本、内部配置快照、适用的冻结版本、审查轮次、检查编号映射、必要上下文引用和输入摘要，禁止保存密钥。图线程可由稳定运行 ID 派生。
+- `attempts_json` 仅真实外呼使用。按 [15](./15-agents.md) 在运行行锁内追加尝试并条件结算，序号不可复用。`result_json` 存输出来源和授权交付快照，API 不返回内部尝试记录。检查点版本从 0 递增，按运行和版本条件确认。
 - 门禁引用 (project_id,run_id)。唯一键 (run_id,gate_kind)、(project_id,gate_kind,draft_version)、(project_id,gate_kind,pending_slot)，待决槽为 1，其余 NULL。待决时无决定人和时间，人工操作必须两者齐备。系统取代时记录时间和来源。驳回意见与系统取代原因不得混计。
 
 ### 任务、交付、审计与回执
@@ -117,7 +119,7 @@ repo_push_events
 
 - 任务唯一键 (project_id,id)、(project_id,task_code)，索引 (project_id,status,due_at)、(assignee_id,project_id)。预估范围 2–8 小时。负责人以 (project_id,assignee_id) 引用成员关系并在事务内查有效性。依赖数组存唯一任务编号，派发前检图。验收快照含验收编号、交付类型和已确认的章节或依赖清单规则。
 - 提交唯一键 (task_id,version_no)、(project_id,task_id,submission_id)。任务、运行和提交按 [04 的复合引用](./04-data-model.md#entities) 落地。当前提交外键最后添加。人工复核写 reviewed_by，自动审查用运行标识追踪。旧轮证据在审计中留快照，旧文件键不可复用。
-- 所有非空项目、课程、任务、用户及配置引用必须有父记录。事件按 (project_id,created_at,id)、(course_id,created_at,id) 建索引。人类事件必须有账号，智能体事件保留角色编码。定时触发、系统取代和仓库投递在对应运行或事件载荷中区分来源，不伪造人类操作；原始推送只入收件表。回执键存摘要，不能把用户原键或会话值写进日志。
+- 所有非空项目、课程、任务、用户及配置引用必须有父记录。事件按 (project_id,created_at,id)、(course_id,created_at,id) 建索引。人类事件必须有账号，智能体事件保留角色编码。定时触发、系统取代和仓库投递在对应运行或事件载荷中区分来源，不伪造人类操作；原始推送只入收件表。回执键存摘要，不能把用户原键或会话值写进日志。 项目内命令的 target_scope 用 project 加分隔符及项目数字 ID，门禁和提交等完整 ID 参与请求摘要，不截断存进 V60。
 - 仓库事件唯一键 (project_id,provider,repo_binding_version,delivery_key)，索引 (project_id,occurred_at)，提交数非负。业务关系默认限制删除，归档、停用和软删除保留追溯历史。会话失效单独清理。
 
 ## 3. 迁移与验收

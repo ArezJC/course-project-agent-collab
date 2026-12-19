@@ -6,12 +6,24 @@
 
 ## 1. 每个工作项有自己的工作树
 
-普通克隆后，从干净的仓库入口运行。分支名由任务和设备区分；这两个例子不会覆盖主分支或推送远端。
+从干净的仓库入口运行。开发示例假设已指定 origin/main 作起点。QA 独立使用交接的完整候选 SHA。先确认分支和目录尚未占用。
 
 ~~~sh
 git fetch origin
-git worktree add -b dev/laptop-srs ../cpac-laptop-srs origin/main
-git worktree add -b dev/desktop-qa ../cpac-desktop-qa origin/main
+git worktree add -b codex/laptop-srs ../cpac-laptop-srs origin/main
+~~~
+
+复验示例用 PowerShell。按 [16](./16-ai-collaboration.md) 核实候选来源，缺少提交标待复验，不能直接拿 origin/main 代验。
+
+~~~powershell
+$candidate = Read-Host '输入已核实的完整候选 SHA'
+if ($candidate -notmatch '^[0-9a-f]{40}$') { throw '请核对本仓库完整提交号' }
+$resolved = git rev-parse --verify "$candidate^{commit}"
+if ($LASTEXITCODE -ne 0 -or $resolved -ne $candidate) { throw '候选不可用' }
+git worktree add -b codex/desktop-qa ../cpac-desktop-qa $candidate
+if ($LASTEXITCODE -ne 0) { throw '工作树未建成' }
+git -C ../cpac-desktop-qa rev-parse HEAD
+git -C ../cpac-desktop-qa status --porcelain=v1 --untracked-files=all
 ~~~
 
 若电脑各自独立，分别克隆，再按需要建立各自工作树即可。若在同一台电脑并行，将对应工作树分别在本地 Codex 中打开，不要让两个任务写同一个目录。用 `git worktree list` 看本机分工；用 `git status --short` 和 `git branch --show-current` 核对每个工作项。共享接口、迁移、配置文件指定单一负责人，其他工作在不同文件推进。
