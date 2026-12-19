@@ -34,7 +34,7 @@
 
 ## 3. 交接记录模板
 
-复制到工作项或 PR，按[检查单](./09-change-review.md)复核影响。
+短任务可用下列摘要。并行工作或跨会话接手使用[完整工作卡](./work-card-template.md)，按[协作流程](./16-ai-collaboration.md)和[检查单](./09-change-review.md)复核影响。两种格式只保留一份现行记录。
 
 ~~~text
 工作包 / 负责人 / 分支及工作树 / 起点 SHA / 验证 SHA

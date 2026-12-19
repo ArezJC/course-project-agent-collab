@@ -1,0 +1,130 @@
+# 14 API 开发与联调约定
+
+由前后端契约负责人共同评审，指定一人维护。本页细化 [03](./03-contracts.md#api)。第 1 节按 DEV-010 源码记录；其余未落地字段、枚举、分页上限属目标设计，进入实现前随对应工作卡固定版本。已有接口若需不兼容改变先走 CR。
+
+## 1. 当前可用接口
+
+同源 JSON，字段使用 snake_case，主键在当前客户端安全整数范围内。时间点传含时区的 ISO 8601 字符串，后端存 UTC。登录及所有写请求检查准确 Origin。登录成功由服务端设置会话 Cookie，此后写请求带 X-CSRF-Token。立项还须带 Idempotency-Key，当前长度 1–128，字符限 ASCII 字母数字及 `._:-`。示例省略所有凭据。服务端注入 X-Request-ID，响应禁止缓存。
+
+| 方法与路径 | 输入 | 成功响应 |
+| --- | --- | --- |
+| GET /health/ready | 无 | 200，status=ready，代表可读部分表 |
+| POST /api/auth/login | username、password | 200，User 与会话 Cookie |
+| GET /api/auth/me | 当前会话 | 200，User |
+| POST /api/auth/logout | 当前会话与 CSRF | 204，无正文 |
+| GET /api/courses | 当前会话 | 200，Course 数组 |
+| GET /api/projects | 当前会话 | 200，Project 数组 |
+| GET /api/projects/{project_id} | 项目 ID | 200，Project |
+| POST /api/projects | course_id 正整数、title 去空白后 1–160 字符、raw_requirement 选填且最多 12000 字符 | 201，Project；原键同内容也返回 201 |
+
+User 包含 id、username、display_name、role、csrf_token。Course 包含 id、course_code、course_name、semester、can_create_project。现有列表使用裸数组，不能擅自改分页结构。Project 的完整样例为：
+
+~~~json
+{"id":41,"course_id":3,"title":"实验室预约","raw_requirement":"学生预约设备","current_stage":"REQUIREMENT","stage_version":1,"my_role":"LEADER","srs_locked":false}
+~~~
+
+## 2. 新接口一致性
+
+- 路径使用复数资源和明确动作。`P` 代表 `/api/projects/{project_id}`，`C` 代表 `/api/courses/{course_id}`。业务请求禁止额外身份、阶段、模式或越权字段。Webhook 使用独立提供方认证，不能把浏览器 Cookie 当成签名。
+- 新建资源 201，异步受理 202，读取或同步更新 200，无正文 204。数字 ID 与外部不透明标识分别校验。新接口中的 run_id、gate_id、submission_id 由后端生成，均不授予访问权。
+- 新的长列表默认 limit=20，建议上限 100，cursor 不透明，绑定过滤条件、资源范围、排序与首次查询快照。按 created_at、id 降序稳定翻页。后页重新鉴权，末页 next_cursor 为 null。统计另带 as_of，成员 ID 作稳定次序。无效游标返回 422，不能自动改成第一页。
+- 关键 POST 在用户、动作和目标范围内比较规范化摘要。相同命令重试沿用原键，用户修改输入后新建键。业务回执只含获准重放的最小结果。运行受理回执只返回原受理标识，最新内容通过 GET 查看。HTTP 失联不能认定失败，先读服务端状态。
+- 已有记录条件更新用读取到的强 ETag 和 If-Match。新建确实不存在的资格或成员用 If-None-Match: *，已停用关系恢复属于更新。GET 子项给 resource_etag。隐式 OFF 策略用版本 0 的标签。门禁用 draft_version，任务提交比对任务版本和提交轮次。详情见 [Write Rules](./03-contracts.md#write-rules)。
+
+### 目标数据形状
+
+`[]` 表示数组，`?` 表示可空或按动作省略。下表定义联调可见字段，角色受限字段按 [12](./12-domain.md) 过滤。不得直出数据库行。
+
+| 数据对象 | 返回字段 |
+| --- | --- |
+| Profile、Enrollment、Member | Profile 含 skills[]、weekly_hours、resource_etag。Enrollment 含 user_id、status、can_create_project、resource_etag。Member 含 user_id、display_name、project_role、is_active、resource_etag |
+| Policy、Config | Policy 含 course_id、access_mode、policy_version、resource_etag。Config 含 agent_code、role_name、sdlc_stage、goal、backstory、system_prompt、is_active、config_version、resource_etag，仅管理员可读配置 |
+| Run、Gate | Run 含 run_id、agent_code、status、mode、reason?、output?、gate_id?。Gate 含 gate_id、gate_kind、run_id、draft_version、decision_status、draft?。教师概要不含可编辑正文 |
+| Task | id、task_code、title、description、status、assignee_id?、estimated_hours、required_skills[]、dependencies[]、blocked_by[]、deliverable_kind、acceptance、due_at?、ai_assisted、current_submission?、state_version、resource_etag |
+| Submission | submission_id、version_no、task_id、submitted_at、original_name、review_status、review_revision、evidence_items[]、suggestions[]。无实际文件路径 |
+| Event、Stats | Event 含 id、created_at、actor_type、actor_label、action_type、summary、task_id?、关联业务编号。Stats 含 as_of、members[]、team_task_count。每人返回 user_id、task_count、on_time_count、estimated_hours、ai_task_count、ai_ratio?、active_count |
+
+### 目标接口清单
+
+下列写入按 03 统一执行幂等或条件更新。冒号后的参数仅表达数据类型或取值。所有资源引用须在实际作用域内有效。
+
+| 方法与路径 | 输入字段 | 成功返回 |
+| --- | --- | --- |
+| PATCH /api/auth/me | skills[]、weekly_hours 非负整数，至少一项 | 200 Profile，GET me 同步补画像 |
+| POST /api/demo/session | 预置视角代号，独立演示环境限定 | 200 User，正式环境不注册 |
+| POST /api/courses | course_code、course_name、semester、timezone | 201 Course，任课教师从会话取得 |
+| GET C/members | 候选列表或教师名单，按调用者裁剪 | 200 分页候选或 Enrollment |
+| PUT C/enrollments/{user_id} | status、can_create_project | 201 新建或 200 更新 Enrollment |
+| GET、PUT C/ai-policy | 写入只传 access_mode | 200 Policy |
+| GET P/members | 含有效成员，管理视角可查停用行版本 | 200 Member 数组 |
+| PUT、DELETE P/members/{user_id} | 添加普通成员或停用，不允许传项目组长身份 | 201 或 200 Member；停用 204 |
+| POST P/agent-runs | agent_code，按角色附 user_input?、context_run_id?、task_id?。审查由提交触发，手动督导只限教师 | 202 运行受理标识 |
+| GET P/agent-runs/{run_id}，GET 同路径 /events | 无正文 | 200 Run 或 text/event-stream |
+| GET P/gates，POST P/gates/{gate_id}/decision | 决定含 draft_version、decision、feedback?，派发可含 edited_payload | 200 待决 Gate 数组或裁决结果 |
+| GET P/tasks | 可按负责人、状态过滤 | 200 Task 数组，包含当前提交与授权历史摘要 |
+| PATCH P/tasks/{task_id}/assignee | assignee_id，可空表示解除分配 | 200 Task |
+| POST P/tasks/{task_id}/start | state_version，当前成员认领或本人开始 | 200 Task |
+| POST P/tasks/{task_id}/submissions | multipart 的 file、note?、state_version | 202 Submission，含当前轮次 |
+| GET P/submissions/{submission_id}/file | 登录后按版本下载 | 200 受限字节流，下载文件名安全编码 |
+| POST P/submissions/{submission_id}/review | review_revision、action 为 RETRY、PASS 或 FAIL，人工终审必填 reason | 重试 202，决定 200 Submission |
+| POST P/stage-actions | action、stage_version，归档附 evaluation，退回附 task_ids[] 和 reason | 200 Project 和 reopened_task_ids[] |
+| GET P/timeline、GET P/stats | cursor?、limit?、as_of? | 200 分页 Event 或 Stats |
+| GET /api/admin/agent-configs、PUT /api/admin/agent-configs/{agent_code} | 写上述 Config 的可编辑字段，固定编码、权限与版本不可写 | 200 Config 数组或单项 |
+| PATCH P/repository | provider、git_repo_url | 200 规范仓库标识、绑定版本、resource_etag。凭据另管 |
+| POST /api/webhooks/{provider}/{project_key} | 原请求体与提供方验证信息，限绑定仓库 | 验证后新投递、重复、ping 均可 204，只有新 push 进入统计 |
+
+项目详情目标补充冻结 SRS、已确认契约的只读视图和绑定版本。上述字段需随功能切片评审。阶段动作、人工审查和开发辅助不可借通用运行接口绕过。
+
+## 3. DEV-020a 交接样例
+
+以项目 41 为例，以下各段按顺序为请求和响应。路径中的编号均为虚构，没有授权效力。
+
+**POST /api/projects/41/agent-runs**，请求头还需同源、CSRF 和新的幂等键。
+
+~~~json
+{"agent_code":"req_analyst","context_run_id":"r1","user_input":"取消后时段重新开放"}
+~~~
+
+~~~json
+{"run_id":"r2","mode":"fixture","status":"QUEUED"}
+~~~
+
+GET 同一运行返回 SUCCEEDED 时，output 形状见[需求样例](./contracts/agent-examples.v1.json)。若有追问，补充时使用当前运行作为前序。若已有门禁，按 GET gates 中的 gate_id 和 draft_version 裁决。决定正文不可替换 SRS。
+
+**POST /api/projects/41/gates/g2/decision**
+
+~~~json
+{"draft_version":2,"decision":"ACCEPTED"}
+~~~
+
+~~~json
+{"gate_id":"g2","draft_version":2,"decision":"ACCEPTED","current_stage":"DESIGN_PLANNING","stage_version":2}
+~~~
+
+**冲突样例**。新键再次操作已关闭候选，返回 409。客户端刷新项目和门禁，不自动换键再裁决。
+
+~~~json
+{"code":"DRAFT_VERSION_CONFLICT","message":"草案版本已变更","request_id":"example-41","details":{"draft_version":2}}
+~~~
+
+**分页样例**。事件顺序以服务端时间和稳定 ID 为准。
+
+~~~json
+{"items":[{"id":81,"created_at":"2026-09-01T10:00:00Z","actor_type":"HUMAN","actor_label":"示例组长","action_type":"PROJECT_CREATED","summary":"项目已立项"}],"next_cursor":null}
+~~~
+
+## 4. 错误、流式事件与兼容性
+
+| 状态 | 代表性语义 | 客户端处理 |
+| --- | --- | --- |
+| 400 / 422 | 请求格式、非法字段、缺幂等键、无效引用或校验失败 | 保留输入，定位字段，不回显私密内容 |
+| 401 | SIGN_IN_REQUIRED 或 INVALID_CREDENTIALS | 清理旧会话数据，登录失败不提示账号是否存在 |
+| 403 / 404 | CSRF_FAILED、POLICY_BLOCKED 或不可见对象 NOT_FOUND | 禁止越权重试，隐藏非授权对象和阻塞项 |
+| 409 | DEPENDENCY_BLOCKED、DRAFT_VERSION_CONFLICT、IDEMPOTENCY_MISMATCH | 展示有权查看的阻塞原因，重新读取，不覆盖原版本 |
+| 412 / 428 | VERSION_CONFLICT 或 PRECONDITION_REQUIRED | 拉取目标资源及新标签，人工核对后再提交 |
+| 413 / 415 | 上传超限或类型不符 | 本次不产生提交，提示允许范围 |
+| 500 / 503 | INTERNAL_ERROR、SERVICE_UNAVAILABLE | 展示请求编号。结果不明先查状态，安全重试沿用原键 |
+
+SSE 的 progress 仅含阶段，heartbeat 不含正文。content 只发送可发布片段，result_ready 表示可取当前快照，error 带稳定错误码和请求编号。流已打开后发生错误不再改 HTTP 状态。权限失效即结束推送。重连按 [15](./15-agents.md) 先 GET 后订阅，再补查终态。不能借流重放未发布正文。
+
+契约负责人保留成功、空结果、拒绝、冲突与重放样例。新增可选字段先让客户端兼容，删改字段、枚举含义或成功状态须对照旧调用者、明确过渡与退出条件。后续实现导出的接口描述要与本页逐项对比，不能把目标表当现有 OpenAPI。
