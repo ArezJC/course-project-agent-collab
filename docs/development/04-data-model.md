@@ -45,7 +45,7 @@
 | `course_agent_policies` | `id`、`course_id`、`agent_code`、`access_mode`（OFF/SCAFFOLD_ONLY/FULL）、`policy_version`（从 1 起）、`updated_by`、`updated_at`。缺失政策等同 OFF、版本 0；不保留独立 `is_enabled`。 | FK 指向课程、更新人和角色编码；唯一 `(course_id, agent_code)`。应用只开放 `dev_assistant` 课程写入口，服务端核对任课关系。 |
 | `projects` | `id`、`course_id`、`title`、`raw_requirement`、`current_stage`、`stage_version`、`srs_content_json`、`srs_locked_at`、`architecture_json`、`repo_provider`、`repo_identity`、`git_repo_url`、`webhook_public_key`、`repo_binding_version`、`created_at`、`archived_at`。有写入时冻结字段；不另存会与冻结时间矛盾的锁定布尔值。 | FK 课程；索引 `(course_id, current_stage)`；回调定位用唯一 `webhook_public_key`，公开定位键不是签名密钥。 |
 | `project_members` | `id`、`project_id`、`user_id`、`project_role`（LEADER/MEMBER）、`is_active`、`joined_at`。组长创建项目时同事务写入，首版不支持转移或移除组长。 | 唯一 `(project_id, user_id)`，反向索引 `(user_id, is_active)`；可用活动组长槽唯一约束防重复，再由业务事务保证每个项目始终有组长。 |
-| `tasks` | `id`、`project_id`、`task_code`、`title`、`description`、`acceptance_json`、`assignee_id`、`estimated_hours`、`required_skills_json`、`dependencies_json`、`deliverable_kind`、`status`、`ai_assisted`、`due_at`、`current_submission_id`、`done_at`、`state_version`、`created_at`。JSON 仅存同项目任务编号、准入条目和小体量结构；提交历史单独存。 | 唯一 `(project_id, task_code)`；索引 `(project_id,status,due_at)`、`(assignee_id,project_id)`。负责人必须是本组有效成员，当前提交必须属于该任务；批量派发时验证依赖图。 |
+| `tasks` | `id`、`project_id`、`task_code`、`title`、`description`、`acceptance_json`、`assignee_id`、`estimated_hours`、`required_skills_json`、`dependencies_json`、`deliverable_kind`、`status`、`ai_assisted`、`due_at`、`current_submission_id`、`done_at`、`state_version`、`created_at`。JSON 仅存同项目任务编号、准入条目和小体量结构；提交历史单独存。 | 唯一 `(project_id, task_code)`；索引 `(project_id,status,due_at)`、`(assignee_id,project_id)`。指派和开始时负责人必须是本组有效成员，保留已完成或强制撤权前的历史归属，当前提交必须属于该任务；批量派发时验证依赖图。 |
 | `agent_configs` | `id`、`agent_code`、`role_name`、`sdlc_stage`（展示描述）、`goal`、`backstory`、`system_prompt`、`is_active`、`config_version`、`updated_by`、`updated_at`。 | 唯一 `agent_code`；固定五编码。运行保存所用版本和内部快照，配置更新不改历史运行。 |
 | `collaboration_logs` | `id`、`scope`（PLATFORM/COURSE/PROJECT）、`course_id`、`project_id`、`task_id`、`actor_type`（HUMAN/AGENT）、`actor_user_id`、`actor_label`、`agent_code`、`action_type`、`stage`、`event_key`、`summary`、`payload_json`、`created_at`。系统/提供方发出的自动事件注明来源，不混作模型帮助。 | `event_key` 唯一；索引 `(project_id,created_at,id)`、`(course_id,created_at,id)`。关联与作用域一致；人类事件必须有稳定用户 ID，显示名非统计键。追加写，不更新已保存裁决事件。 |
 
@@ -65,6 +65,10 @@
 **会话表** `browser_sessions` 以 `token_hash` 为主键，`user_id` 引用账号，记录 `created_at` 与带索引的 `expires_at`。只保存会话摘要。读取时要求未过期且账号有效，注销删除当前记录。课程与项目权限在请求时另查。
 
 **门禁并发**：参照现有活动组长唯一约束，待决槽在 PENDING_CONFIRM 时为 1，其他状态为空，唯一键为 `(project_id,gate_kind,pending_slot)`。同事务先关闭旧候选再插入新版。需求与规划草案各用对应运行的输入版本，允许追问使版本号不连续。人工裁决要求操作者与时间，系统取代保留来源与时间，排除在个人协作计数之外。 有图时门禁变化按 [15](./15-agents.md) 更新对应运行的同步版本与待同步标记。
+
+**冻结读回**。项目锁内禁止同项目同 gate_kind 二次采纳。采用与待决槽同形的 accepted_slot，仅 ACCEPTED 取 1，唯一键 (project_id,gate_kind,accepted_slot)。同一读快照中从已采纳 SRS_LOCK 取 draft_version，从 projects.srs_content_json 取正文，比对门禁快照、锁定时间与阶段。无锁且未采纳返回 null。矛盾时中止相关读写，报 500 BASELINE_INCONSISTENT 并告警，禁止按最新运行修补。WBS_DISPATCH 同理绑定已派发契约和任务集合。
+
+**派发与证据**。规划运行的 input_snapshot_json 存成员代号与用户、资格版本、成员版本、画像版本的对应表及容量依据，仅服务端可读原表。tasks.acceptance_json 固化 acceptance_ids、checks、delivery_rules 与规则版本。按 [18](./18-algorithms.md) 从全批映射和当前提交推导项目覆盖，不另存可漂移的百分比。
 
 **协作一致性**。协作消息复用 agent_runs，计费单独使用上述两张配套表。见 [24 的有界记录](./24-context.md)。主责角色及输入版本唯一，咨询不另占输入序号。按运行加锁并条件追加，(run_id, seq) 为文档内逻辑唯一键，由服务验证。协作启用后的门禁快照保留最终 candidate_id。发布事务核对 AGREED、轮次、候选与绑定业务版本，并同时提交门禁、运行终态、事件和待同步标记。恢复不能从咨询消息推导出已采纳。
 

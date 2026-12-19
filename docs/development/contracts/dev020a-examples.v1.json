@@ -1,0 +1,140 @@
+{
+  "mode": "fixture",
+  "initial": {
+    "project_id": 41,
+    "stage_version": 1,
+    "raw_requirement": "预约实验室设备"
+  },
+  "steps": [
+    {
+      "run_id": "r1",
+      "input_revision": 1,
+      "request": {
+        "agent_code": "req_analyst"
+      },
+      "output": {
+        "project_summary": "实验室设备预约",
+        "scope": [
+          "预约实验室设备"
+        ],
+        "functional_requirements": [],
+        "non_functional_constraints": [],
+        "acceptance_criteria": [],
+        "missing_questions": [
+          "谁可以预约？同设备同时段冲突时怎么处理？预约编号有什么约束？"
+        ]
+      },
+      "gate_id": null,
+      "decision_request": null
+    },
+    {
+      "run_id": "r2",
+      "input_revision": 2,
+      "request": {
+        "agent_code": "req_analyst",
+        "context_run_id": "r1",
+        "user_input": "学生按时段预约，同设备同一时段不能重复预约，预约编号不可重复"
+      },
+      "output": {
+        "project_summary": "实验室设备预约",
+        "scope": [
+          "预约实验室设备"
+        ],
+        "functional_requirements": [
+          {
+            "id": "F1",
+            "statement": "学生按时段预约，同设备同一时段不能重复预约"
+          }
+        ],
+        "non_functional_constraints": [
+          {
+            "id": "N1",
+            "statement": "预约编号不可重复"
+          }
+        ],
+        "acceptance_criteria": [
+          {
+            "id": "A1",
+            "requirement_ids": [
+              "F1",
+              "N1"
+            ],
+            "expected": "学生首次预约成功，获得唯一编号，重复预约同一设备同时段被拒绝"
+          }
+        ],
+        "missing_questions": []
+      },
+      "gate_id": "g2",
+      "decision_request": {
+        "draft_version": 2,
+        "decision": "REJECTED",
+        "feedback": "未说明取消后时段能否释放"
+      }
+    },
+    {
+      "run_id": "r3",
+      "input_revision": 3,
+      "request": {
+        "agent_code": "req_analyst",
+        "context_run_id": "r2",
+        "user_input": "取消后释放时段，重新预约时分配新的唯一编号"
+      },
+      "output": {
+        "project_summary": "实验室设备预约",
+        "scope": [
+          "预约实验室设备",
+          "取消预约"
+        ],
+        "functional_requirements": [
+          {
+            "id": "F1",
+            "statement": "学生按时段预约，同设备同一时段不能重复预约"
+          },
+          {
+            "id": "F2",
+            "statement": "取消后释放原时段"
+          }
+        ],
+        "non_functional_constraints": [
+          {
+            "id": "N1",
+            "statement": "预约编号不可重复"
+          }
+        ],
+        "acceptance_criteria": [
+          {
+            "id": "A1",
+            "requirement_ids": [
+              "F1",
+              "N1"
+            ],
+            "expected": "学生首次预约成功，获得唯一编号，重复预约同一设备同时段被拒绝"
+          },
+          {
+            "id": "A2",
+            "requirement_ids": [
+              "F2",
+              "N1"
+            ],
+            "expected": "取消后可重新预约原时段，取得新的唯一编号"
+          }
+        ],
+        "missing_questions": []
+      },
+      "gate_id": "g3",
+      "decision_request": {
+        "draft_version": 3,
+        "decision": "ACCEPTED"
+      }
+    }
+  ],
+  "expected_after_relogin": {
+    "current_stage": "DESIGN_PLANNING",
+    "stage_version": 2,
+    "srs_locked": true,
+    "frozen_draft_version": 3,
+    "content_from_run_id": "r3",
+    "pending_gate_count": 0,
+    "task_count": 0
+  }
+}

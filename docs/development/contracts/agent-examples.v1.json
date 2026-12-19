@@ -59,11 +59,13 @@
             "A1"
           ],
           "checks": [
-            "README.md",
-            "requirements.txt",
             "核对唯一索引与取消逻辑"
           ],
           "deliverable_kind": "SOURCE",
+          "delivery_rules": {
+            "readme_path": "README.md",
+            "required_manifests": ["requirements.txt"]
+          },
           "dependencies": [],
           "required_skills": [
             "Python"
@@ -166,11 +168,13 @@
             "A1"
           ],
           "checks": [
-            "README.md",
-            "requirements.txt",
             "核对唯一索引与取消逻辑"
           ],
           "deliverable_kind": "SOURCE",
+          "delivery_rules": {
+            "readme_path": "README.md",
+            "required_manifests": ["requirements.txt"]
+          },
           "dependencies": [],
           "required_skills": [
             "Python"
@@ -222,6 +226,31 @@
     }
   },
   "other_valid": {
+    "arch_planner": {
+      "architecture_contract": {
+        "tables": [],
+        "endpoints": [
+          {"method":"POST","path":"/reservations","request":"时段编号","response":"预约编号"}
+        ]
+      },
+      "tasks": [
+        {
+          "task_code": "T2",
+          "title": "预约冲突专项报告",
+          "description": "记录同一时段并发预约的验证结果",
+          "acceptance_ids": ["A1"],
+          "checks": ["列出并发输入和各请求结果"],
+          "deliverable_kind": "REPORT",
+          "delivery_rules": {"scope":"PARTIAL","chapters":["测试设计","冲突结果"]},
+          "dependencies": [],
+          "required_skills": [],
+          "estimated_hours": 3,
+          "suggested_member": null,
+          "due_at": null,
+          "reason": "由组长核对局部章节与可用成员"
+        }
+      ]
+    },
     "req_analyst": {
       "project_summary": "实验室预约",
       "scope": [
@@ -255,6 +284,31 @@
     }
   },
   "other_invalid": {
+    "arch_planner": {
+      "architecture_contract": {
+        "tables": [],
+        "endpoints": [
+          {"method":"POST","path":"/reservations","request":"时段编号","response":"预约编号"}
+        ]
+      },
+      "tasks": [
+        {
+          "task_code": "T2",
+          "title": "完整报告",
+          "description": "交付预约报告",
+          "acceptance_ids": ["A1"],
+          "checks": ["列出并发输入和各请求结果"],
+          "deliverable_kind": "REPORT",
+          "delivery_rules": {"scope":"FULL","chapters":["需求分析","系统设计"]},
+          "dependencies": [],
+          "required_skills": [],
+          "estimated_hours": 3,
+          "suggested_member": null,
+          "due_at": null,
+          "reason": "完整报告漏列测试章节"
+        }
+      ]
+    },
     "quality_reviewer": {
       "outcome": "FAIL",
       "evidence_items": [

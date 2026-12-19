@@ -2,6 +2,8 @@
 
 > 本页是 DEV-010 的实现范围或验证证据，不是目标规范。现行目标见 [规划基线](./05-acceptance.md)。
 
+新一轮自查见 [33 全局复审](./33-global-review.md#verification)。以下按原日期保留。
+
 ## 2026-12-19 本机集成复验
 
 Windows 10.0.26100、Node.js 24.16.0、Python 3.12.14，WSL 2 Arch、非 root Podman 6.2.0、MySQL 8.4.9。镜像 `docker.io/library/mysql:8.4`，本机摘要 `sha256:8096dd88a82dad3741f292e282d36b577097926735aeee8960c9b8c759453bc9`。运行和测试锁见 `016e1f49a5b213773f45e30b253d5544834c0d4f`，启动工具见 `884fc421876eae2085e6e3611ce788e5a566122d`。以下为开发自查，复现步骤见 [Podman 手册](./podman-wsl.md)。

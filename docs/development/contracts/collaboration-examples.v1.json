@@ -80,7 +80,11 @@
       "candidate_id": "c2",
       "body": {
         "verdict": "AGREE",
-        "reason": "E3 已验证同设备同时段并发请求仅一次成功。",
+        "reason": "E3 明确了并发只能成功一次，并约定拒绝其余请求。",
+        "checked": [
+          {"item_id":"A1","ref":"E3","verdict":"AGREE"},
+          {"item_id":"A2","ref":"E3","verdict":"AGREE"}
+        ],
         "refs": [
           "E1",
           "E3"
@@ -281,7 +285,11 @@
       "candidate_id": "c2",
       "body": {
         "verdict": "AGREE",
-        "reason": "E3 已验证同设备同时段并发请求仅一次成功。",
+        "reason": "E3 明确了并发只能成功一次，并约定拒绝其余请求。",
+        "checked": [
+          {"item_id":"A1","ref":"E3","verdict":"AGREE"},
+          {"item_id":"A2","ref":"E3","verdict":"AGREE"}
+        ],
         "refs": [
           "E1",
           "E3"
@@ -303,7 +311,11 @@
       "candidate_id": "c1",
       "body": {
         "verdict": "AGREE",
-        "reason": "E3 已验证同设备同时段并发请求仅一次成功。",
+        "reason": "E3 明确了并发只能成功一次，并约定拒绝其余请求。",
+        "checked": [
+          {"item_id":"A1","ref":"E3","verdict":"AGREE"},
+          {"item_id":"A2","ref":"E3","verdict":"AGREE"}
+        ],
         "refs": [
           "E1",
           "E3"

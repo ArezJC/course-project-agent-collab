@@ -157,11 +157,27 @@
           "required": [
             "verdict",
             "reason",
-            "refs"
+            "refs",
+            "checked"
           ],
           "properties": {
             "verdict": {
               "const": "AGREE"
+            },
+            "checked": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["item_id", "ref", "verdict"],
+                "properties": {
+                  "item_id": { "$ref": "#/$defs/id" },
+                  "ref": { "$ref": "#/$defs/id" },
+                  "verdict": { "const": "AGREE" }
+                }
+              }
             },
             "reason": {
               "$ref": "#/$defs/text"
