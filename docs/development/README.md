@@ -17,7 +17,7 @@
 
 ## Docs-as-Code：目标基线与实际证据
 
-1. [01 需求规格](./01-srs.md#requirements)：功能、约束、权限与验收口径的上游来源。
+1. [01 需求规格](./01-srs.md#requirements)：功能、约束、权限与验收口径的上游来源。首次接手先看 [07 首版复核](./07-baseline-review.md)，由集成负责人维护该次核对记录，后续决策另记入决策登记。
 2. [02 总体设计](./02-architecture.md)、[03 详细设计和接口](./03-contracts.md#api)、[04 数据模型](./04-data-model.md#entities)、[UI 规范](./08-ui-style.md)：承接需求，不独立定义业务权限。
 3. [05 验收规范和追溯矩阵](./05-acceptance.md#traceability)、[06 部署和操作](./06-operations.md#deployment)：引用需求与设计；目标部署与本地实操分开。
 4. [决策](./00-decisions.md)、[维护门禁](./change-management.md)、[PR 核对单](./09-change-review.md)。历史证据保留在 [DEV-010 架构快照](./architecture.md) 和 [DEV-010 验收记录](./acceptance.md)，不作目标规格。

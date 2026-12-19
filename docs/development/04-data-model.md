@@ -8,7 +8,19 @@
 
 采用 InnoDB、utf8mb4，业务时间存 UTC 的 DATETIME(6)，课程设置 IANA 时区用于截止时间展示和周报。业务主键用 BIGINT，外键列与被引用列类型一致；外部可见的运行、交付、回调标识采用不透明独立标识。列名使用蛇形命名，JSON 字段用 `_json` 后缀；受约束的枚举在数据库与 API 层双重验证。密码仅存哈希；API Key、签名密钥与会话签名材料放服务端密钥配置，不进业务表。
 
-**规模：8 张核心表，另有 6 张配套表。** 前七张保留 v1.0 主体，`project_members` 补足项目成员授权，避免用“是否接到任务”反推项目成员。单独 SQLite 文件仅存 LangGraph 检查点，无权作为业务事实源。私有附件保存在实际文件卷，业务库记录不可猜测的文件键和内容摘要。
+**目标规模为 8 张核心表、6 张业务配套表和 1 张会话表**，共 15 张应用表，另计 Alembic 自管的版本表。核心表保留原七类实体，并加入 `project_members`，避免用领任务情况反推项目成员。单独 SQLite 文件仅存 LangGraph 检查点，无权作为业务事实源。私有附件保存在实际文件卷，业务库记录不可猜测的文件键和内容摘要。
+
+### DEV-010
+
+当前 [0001_dev010](../../backend/alembic/versions/0001_dev010.py) 按[冻结定义](../../backend/app/schema_v1.py)生成 **8 张应用表**。这是迁移脚本的范围，实际数据库版本还需在目标实例查验。
+
+| 类别 | 已建模 | 目标新增 |
+| --- | --- | --- |
+| 核心 | `users`、`courses`、`projects`、`project_members`、`collaboration_logs` | `course_agent_policies`、`tasks`、`agent_configs` |
+| 业务配套 | `course_enrollments`、`command_receipts` | `agent_runs`、`workflow_gates`、`task_submissions`、`repo_push_events` |
+| 认证 | `browser_sessions` | 沿用 |
+
+已有表也只有阶段字段。例如 `projects` 已有 `srs_locked_at` 和 `stage_version`，尚无冻结正文。审计表目前仅允许 PROJECT、HUMAN 且操作者非空。后续迁移需先补正文、运行、门禁及审计主体约束，再允许写智能体事件。未建任务和提交表前，不提前创建指向它们的外键。历史版本保持不动，新迁移分别验证空库安装和已有立项数据升级。
 
 ## 2. 概念关系
 
@@ -40,15 +52,19 @@
 | 表 | 字段 / 业务约束 | 唯一约束 |
 | --- | --- | --- |
 | `course_enrollments` | `course_id`、`user_id`、`status`、`can_create_project`、`granted_by`、`created_at`、`updated_at`。教师授予有效课程资格，演示环境预置。停用必须先解决活跃小组中的组长或已指派任务等约束。 | `(course_id,user_id)` |
-| `agent_runs` | `run_id`、`project_id`、`agent_code`、`requested_by`、`context_run_id`、可空 `task_id` / `submission_id`、`mode`、`config_version`、可空 `policy_version`、`status`、`input_snapshot_json`、`result_json`、`checkpoint_sync_state`、`created_at`、`updated_at`。工作队列可依据待运行/处理中状态回收，不另加服务。 | `run_id`；索引 `(project_id,status,updated_at)` |
-| `workflow_gates` | `gate_id`、`project_id`、`run_id`、`gate_kind`（SRS_LOCK/WBS_DISPATCH）、`draft_version`、`draft_snapshot_json`、`decision_status`、`decision_by`、`decision_at`、`decision_note`。门禁表当前状态可更新，审计事件只追加；被新版取代的旧候选记 REJECTED 并标记原因。 | `(project_id,gate_kind,draft_version)`；索引 `(project_id,decision_status)` |
+| `agent_runs` | `run_id`、`project_id`、`agent_code`、`requested_by`、`context_run_id`、可空 `task_id` / `submission_id`、`mode`、`input_revision`、`config_version`、`output_schema_version`、可空 `policy_version`、`status`、`input_snapshot_json`、`result_json`、`checkpoint_sync_state`、`created_at`、`updated_at`。需求输入版本在项目锁内递增，重放沿用原记录。 | 主键 `run_id`，唯一 `(project_id,agent_code,input_revision)`，其他无需版本的运行可为空。索引 `(project_id,status,updated_at)` |
+| `workflow_gates` | `gate_id`、`project_id`、`run_id`、`gate_kind`（SRS_LOCK/WBS_DISPATCH）、`draft_version`、`draft_snapshot_json`、`decision_status`、`decision_by`、`decision_at`、`decision_note`。被取代的候选记 REJECTED 并标明系统取代，不伪造人工裁决。 | 主键 `gate_id`，唯一 `(project_id,gate_kind,draft_version)` 和 `(run_id,gate_kind)`。另以待决槽保证同项目同类至多一件待决。 |
 | `task_submissions` | `submission_id`、`project_id`、`task_id`、`version_no`、`submitted_by`、`file_key`、`original_name`、`media_type`、`size_bytes`、`sha256`、`submitted_at`、`note`、`review_status`、`review_revision`、`review_evidence_json`、`reviewed_by`、`reviewed_at`、`due_at_snapshot`。正文和附件元数据不可覆盖；每次复核或打回保留事件快照。 | `(task_id,version_no)` 与 `file_key`；审查更新要求匹配当前提交和审查轮次 |
 | `command_receipts` | `actor_user_id`、`action`、`target_scope`、`idempotency_key`、`request_hash`、`response_json`、`created_at`。相同请求重放只返本条结果；附件请求摘要含文件哈希。 | `(actor_user_id,action,target_scope,idempotency_key)` |
 | `repo_push_events` | `id`、`project_id`、`provider`、`repo_binding_version`、`delivery_key`、`repo_identity`、`branch`、`occurred_at`、`commit_count`、`summary_json`。不保留整份推送请求体或密钥。 | `(project_id,provider,repo_binding_version,delivery_key)`；索引 `(project_id,occurred_at)` |
 
-**跨表外键：** 所有 `project_id` 引用 `projects.id`，课程资格的用户、授权人引用 `users.id`。对 `tasks` 与 `agent_runs` 分别建立 `(project_id,id)`、`(project_id,run_id)` 唯一键，供草案、交付与运行使用同项目的复合外键；`task_submissions` 另须建立 `(project_id,task_id,submission_id)` 唯一键供复合引用。`workflow_gates(project_id,run_id)` 对应本项目运行，`task_submissions(project_id,task_id)` 对应本项目任务；`agent_runs` 的任务、提交和前序运行引用可空，但非空必须匹配同一项目，提交还需匹配所引用任务。`tasks.current_submission_id` 保持可空，在创建提交表后以 `(project_id,id,current_submission_id)` 添加指向交付 `(project_id,task_id,submission_id)` 的复合外键；写入顺序为先有任务、再新增提交、最后更新当前提交指针，不依赖延迟约束。范围权限在查询层仍需独立复核。
+**会话表** `browser_sessions` 以 `token_hash` 为主键，`user_id` 引用账号，记录 `created_at` 与带索引的 `expires_at`。只保存会话摘要。读取时要求未过期且账号有效，注销删除当前记录。课程与项目权限在请求时另查。
 
-**H1 写入版本接口（D-005）：** 学生画像补 `profile_version`；课程资格与项目成员表各补 `row_version`；策略、任务分配、仓库绑定、模板配置复用 `policy_version`、`state_version`、`repo_binding_version`、`config_version`。已有记录的版本从 1 起并随实际变更单调增加；隐式默认策略提供版本 0 的视图并在首次持久化后升为 1。新成员和资格的不存在条件不占用数据库版本，写入后从 1 开始。实际已有库须先与选定仓库的事实比对，再评审迁移，不在本次文档接入自动加列。
+**门禁并发**：参照现有活动组长唯一约束，待决槽在 PENDING_CONFIRM 时为 1，其他状态为空，唯一键为 `(project_id,gate_kind,pending_slot)`。同事务先关闭旧候选再插入新版。需求草案可沿用运行的输入版本，允许追问使版本号不连续。人工裁决要求操作者与时间，系统取代保留来源与时间，排除在个人协作计数之外。
+
+**跨表外键**：所有非空 `project_id` 引用 `projects.id`，课程资格的用户、授权人引用 `users.id`。对 `tasks` 与 `agent_runs` 分别建立 `(project_id,id)`、`(project_id,run_id)` 唯一键，供草案、交付与运行使用同项目的复合外键。`task_submissions` 以 `submission_id` 为主键，另须建立 `(project_id,task_id,submission_id)` 唯一键供复合引用。`workflow_gates(project_id,run_id)` 对应本项目运行，`task_submissions(project_id,task_id)` 对应本项目任务。`agent_runs` 的任务、提交和前序运行引用可空，但非空必须匹配同一项目，提交非空时任务必填并与提交匹配。`tasks.current_submission_id` 保持可空，在创建提交表后以 `(project_id,id,current_submission_id)` 添加指向交付 `(project_id,task_id,submission_id)` 的复合外键。写入顺序为先有任务、再新增提交、最后更新当前提交指针。范围权限在查询层仍需独立复核。
+
+**H1.1 目标写入版本**按[写入规则](./03-contracts.md#write-rules)设计。学生画像补 `profile_version`，课程资格与项目成员表各补 `row_version`，策略、任务分配、仓库绑定、模板配置复用 `policy_version`、`state_version`、`repo_binding_version`、`config_version`。已有记录的版本从 1 起并随实际变更单调增加。隐式默认策略提供版本 0 的视图并在首次持久化后升为 1。新成员和资格的不存在条件不占用数据库版本，写入后从 1 开始。现有库升级前需核对实际结构并评审迁移。
 
 ## Integrity
 
