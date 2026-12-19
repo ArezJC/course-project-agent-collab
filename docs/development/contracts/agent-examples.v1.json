@@ -239,6 +239,34 @@
       "template_ids": [
         "ROUTE"
       ]
+    },
+    "quality_reviewer": {
+      "outcome": "FAIL",
+      "evidence_items": [
+        {
+          "acceptance_id": "CHECK_1",
+          "finding": "CONTRADICTED",
+          "location": "E1",
+          "observation": "任务要求仅监听回环地址，配置片段明确指定监听所有接口"
+        }
+      ],
+      "missing_items": [],
+      "suggestions": ["将服务监听地址改成任务指定的回环地址"]
+    }
+  },
+  "other_invalid": {
+    "quality_reviewer": {
+      "outcome": "FAIL",
+      "evidence_items": [
+        {
+          "acceptance_id": "CHECK_1",
+          "finding": "SUPPORTED",
+          "location": "E1",
+          "observation": "配置符合指定的监听范围"
+        }
+      ],
+      "missing_items": [],
+      "suggestions": ["补充说明"]
     }
   }
 }

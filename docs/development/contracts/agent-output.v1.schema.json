@@ -325,7 +325,7 @@
                   }
                 }
               },
-              "minItems": 0,
+              "minItems": 1,
               "uniqueItems": true
             }
           }
@@ -495,6 +495,23 @@
         "properties": {
           "suggestions": {
             "minItems": 1
+          }
+        },
+        "if": {
+          "properties": {
+            "outcome": { "const": "FAIL" }
+          }
+        },
+        "then": {
+          "properties": {
+            "evidence_items": {
+              "contains": {
+                "properties": { "finding": { "const": "CONTRADICTED" } }
+              },
+              "items": {
+                "properties": { "finding": { "enum": ["SUPPORTED", "CONTRADICTED"] } }
+              }
+            }
           }
         }
       }

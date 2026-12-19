@@ -35,7 +35,9 @@
 | `GET P/gates` | 200 返回当前待决列表，组长可见 `gate_id`、`run_id`、`gate_kind`、`draft_version` 和草案内容。任课教师仅见概要。 | 无待决时返回空列表，读取不生成新版本。 |
 | `POST P/gates/{gate_id}/decision` | `draft_version` 与 `decision` 必填。驳回必须有非空 `feedback`，采纳按服务端草案冻结。200 返回门禁 ID、版本、裁决、项目阶段和 `stage_version`。 | SRS 裁决不接收客户端替换的冻结正文。驳回不推进阶段、不自动创建新运行。采纳不创建任务。 |
 
-生成采用项目内单调递增的输入版本，和项目阶段版本分开。受理新输入时锁项目，分配新版本。返回时再次锁项目，检查仍在需求阶段、运行仍对应最新输入、请求人仍有权限。发布新门禁时在同一事务中关闭旧候选并标明系统取代。已有草案在新版发布前如被采纳，后来到达的结果不得改动已冻结基线。恢复同一运行不能重复创建门禁。
+需求与规划各按项目和角色分配单调递增的 `input_revision`，独立于阶段版本。同键重放不递增。受理和发布分别锁项目。发布检查当前阶段、最新输入、请求人权限，规划另比对冻结 SRS 版本。仅发布新门禁时同事务关闭旧候选并标明系统取代，追问或失败不关闭待决。旧版先获采纳，晚到生成记 SUPERSEDED，不能改写冻结或再派单。新版先发布，旧版新键裁决返回 409。恢复同一运行不能重复创建门禁。
+
+重新登录后，组长从项目详情取当前阶段最新运行引用，从门禁列表取仍可裁决的候选，两者可能来自不同输入。前序运行限定同项目、同角色且可见，不能用旧引用恢复过期权限。
 
 裁决时按项目、门禁顺序锁定，重查权限后优先处理已有回执。用新键操作已关闭或已被取代的版本返回 409 `DRAFT_VERSION_CONFLICT`。同键改决定返回 409 `IDEMPOTENCY_MISMATCH`。采纳仅增加一次阶段版本，并使项目查询返回 `srs_locked=true`。事务失败后门禁仍待决，原键可重试。
 
@@ -56,7 +58,7 @@
 | 任务 | DONE：按项目验收退回 | 任课教师通过项目退回动作选择问题任务；包含其所有已完成下游 | REJECTED；保留此前通过证据 |
 | 草案 | PENDING_CONFIRM：采纳或驳回 | 对应项目组长；草案版本未过期 | ACCEPTED 或 REJECTED |
 
-组织组内成员与变更负责人均面向有效课程资格；组长不能通过名单接口移除自己。正常重分配限 TODO/REJECTED；在审提交的负责人不会被事后更换。项目退回时按依赖图求闭包，在一笔业务事务中重开相关任务，不要求逐卡改状态。提交重检依赖和当前版本；归档不开放修改。
+组织组内成员与变更负责人均面向有效课程资格；组长不能通过名单接口移除自己。正常重分配限 TODO/REJECTED，仅 TODO 可解除分配，REJECTED 直接转给有效成员并保留重提入口；在审提交的负责人不会被事后更换。项目退回时按依赖图求闭包，在一笔业务事务中重开相关任务，旧通过证据仅供追溯，不再计当前覆盖，不要求逐卡改状态。提交重检依赖和当前版本；归档不开放修改。
 
 ## Review
 
@@ -82,7 +84,7 @@
 
 - **源码：** 核对 README 和该任务声明的依赖清单（如 Python 的 requirements.txt 或前端的 package.json），只提取路径、接口定义及必要证据摘要。不能检查运行时正确性。
 
-- **审查结果：** `ReviewResult` 含 `outcome`、`evidence_items`（需求/验收项、观察位置和结论）、`missing_items`、`suggestions`；覆盖比例为有肯定证据的必验条目数除以必验条目总数，分母为 0 显示不适用；评分和比例不替代硬规则。`PASS`、`FAIL`、`INCONCLUSIVE` 和处理中 `QUEUED` 分开。已确认的硬规则失败可立即打回；输出解析失败、模型异常、无法核对证据留待审。任课教师可对当前 `INCONCLUSIVE` 提交重试或按证据留下终审理由，不可跳过已确定的硬规则失败。若审查结果来迟，只有当前活跃提交且仍待审的结果可改变任务。
+- **审查结果：** `ReviewResult` 含 `outcome`、`evidence_items`（需求/验收项、观察位置和结论）、`missing_items`、`suggestions`；覆盖比例为有肯定证据的必验条目数除以必验条目总数，分母为 0 显示不适用；评分和比例不替代硬规则。`PASS`、`FAIL`、`INCONCLUSIVE` 和处理中 `QUEUED` 分开。已确认的硬规则失败可立即打回；输出解析失败、模型异常、无法核对证据留待审。任课教师可对当前 `INCONCLUSIVE` 提交重试或按证据留下终审理由，不可跳过已确定的硬规则失败。提交与教师重试均同事务登记对应轮次的审查运行。自动结果只可作用于当前提交、相同轮次、任务 PENDING_REVIEW 且审查 QUEUED 的记录。角色停用或调用结果无法确认时保留确定性硬规则，无法判定的转 INCONCLUSIVE。
 
 - **演示与降级：** `fixture` 使用固定题目和专门文件验证流转，输出标记“演示样例”。真实运行失败时，SRS/WBS 可展示规则草案供人工编辑和再校验，审查故障则留待审，不借模板代替真实的检核结论。
 
@@ -92,7 +94,7 @@
 
 - **关键 POST：** 创建课程、立项、创建智能体运行、门禁决定、开始任务、提交附件、教师审查和项目阶段动作要求 `Idempotency-Key`。`login`、`logout`、演示会话不使用业务回执表；Webhook 使用提供方投递去重。比较依序为：验证会话与当前对象权限 → 按范围找回执 → 相同摘要回原结果，不同摘要返回 `IDEMPOTENCY_MISMATCH` → 无回执才检查业务状态并执行。已经撤权时即使存在回执，也不得读取原结果。不可确认的状态不得被重放修复。
 - **并发写现有记录：** 本人画像、课程策略与资格、组员增减、负责人分配、仓库绑定、管理员配置用 `If-Match` 回传读取到的强 ETag。资源 GET 返回 ETag；列表或项目详情中的可编辑子项给出对应的 `resource_etag`，不能用列表整体标签代替目标版本。创建确实不存在的资格或成员用 `If-None-Match: *`；默认 OFF 的显式策略资源有版本 0，使用其 ETag。HTTP 前置条件不成立返回 412 `VERSION_CONFLICT`，缺少要求的条件头返回 428 `PRECONDITION_REQUIRED`。客户端刷新后由调用者决定是否再提交，不能跳过校验。门禁决定仍以其草案版本为准，提交以当前任务和审查轮次绑定。
-- **摘要规则：** JSON 写入取按字段规范化的业务体和作用域；multipart 只比较业务字段及文件内容 SHA-256，不把 boundary 或传输头列入。新文件字节即新提交。身份与授权不能取自提交文件名、模型输出或用户请求体。
+- **摘要规则：** 项目内命令以项目为回执范围，摘要包含动作和规范化目标路径中的全部对象 ID，防止同键误取其他门禁或提交的响应。JSON 写入取按字段规范化的业务体和作用域；multipart 只比较业务字段及文件内容 SHA-256，不把 boundary 或传输头列入。新文件字节即新提交。身份与授权不能取自提交文件名、模型输出或用户请求体。
 - **错误边界：** 未登录或凭据失效 401；可见对象但无动作权 403；不可见或不存在对象 404；业务状态、草案版本和幂等冲突 409；HTTP 写条件失败 412、缺少写条件 428；格式 400/422、体积 413、类型 415。示例稳定码：`POLICY_BLOCKED`（403）、`DEPENDENCY_BLOCKED`、`DRAFT_VERSION_CONFLICT`、`IDEMPOTENCY_MISMATCH`（409），`VERSION_CONFLICT`（412）。输出包含 `code`、`message`、`request_id` 及授权范围内的 `details`，不暴露密钥、附件私有路径或内部栈。参考 [RFC 9110 §13.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1) 与 [RFC 6585 §3](https://www.rfc-editor.org/rfc/rfc6585.html#section-3)。
 
 ## API
@@ -105,11 +107,11 @@
 | --- | --- | --- |
 | POST /api/auth/login；POST /api/auth/logout；GET /api/auth/me | 验证账号、建立/结束会话、返回本人资料。 | 当前用户 |
 | PATCH /api/auth/me；POST /api/demo/session | 更新本人技能/工时；建立预置视角会话，正式环境不注册后一路由。 | 本人；本地演示 |
-| GET/POST /api/courses；GET /api/courses/{course_id}/members；PUT /api/courses/{course_id}/enrollments/{user_id} | 列本人可见课程、建课、授权学生；能管理名单的教师见完整名单，组长只查自己有资格组织的候选人。 | 按课程权限 |
+| GET/POST /api/courses；GET /api/courses/{course_id}/members；PUT /api/courses/{course_id}/enrollments/{user_id} | 列本人可见课程、建课、授权学生；能管理名单的教师见完整名单，组长必须传 project_id 并验证同课及有效组长身份，只见候选人的必要字段。 | 按课程权限 |
 | GET/PUT /api/courses/{course_id}/ai-policy | 查看有效策略；更新 `access_mode`、策略版本。 | 可见课程的已授权人读；任课教师写 |
 | GET/POST /api/projects；GET P | 列项目、立项、返回阶段、冻结状态和版本；会话本人为新项目组长。 | 按项目归属；有课程资格的学生可建 |
 | GET P/members；PUT/DELETE P/members/{user_id} | 查看、添加、移除有效项目成员；删除为关系停用。 | 项目或任课教师可读；项目组长维护 |
-| POST P/agent-runs；GET P/agent-runs/{run_id}；GET P/agent-runs/{run_id}/events | 创建、恢复/查询；输入 `agent_code` 与按角色结构校验的内容；GET 事件流只读。 | 各角色按动作权限 |
+| POST P/agent-runs；GET P/agent-runs/{run_id}；GET P/agent-runs/{run_id}/events | 按 [15](./15-agents.md) 受理需求、规划、开发辅助或教师手动督导，不接受直接创建质量审查；输入 `agent_code` 与按角色结构校验的内容；GET 事件流只读。 | 各角色按动作权限 |
 | GET P/gates；POST P/gates/{gate_id}/decision | 查待确认；提交 `draft_version`、`decision`，驳回须说明。仅 WBS 派发可附编辑结果并重校验。 | 项目组长确认；任课教师可看概要 |
 | GET P/tasks；PATCH P/tasks/{task_id}/assignee；POST P/tasks/{task_id}/start | 读看板，调整负责人，验证依赖后认领并开始。 | 项目或任课教师可读；组长分配；任务执行者开始 |
 | POST P/tasks/{task_id}/submissions；GET P/submissions/{submission_id}/file | multipart 上传并返回 `202` 和提交 ID；受权请求原始版本文件。 | 负责人提交；本项目或任课教师按权限查看 |

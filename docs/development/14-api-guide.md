@@ -39,7 +39,7 @@ User 包含 id、username、display_name、role、csrf_token。Course 包含 id�
 | --- | --- |
 | Profile、Enrollment、Member | Profile 含 skills[]、weekly_hours、resource_etag。Enrollment 含 user_id、status、can_create_project、resource_etag。Member 含 user_id、display_name、project_role、is_active、resource_etag |
 | Policy、Config | Policy 含 course_id、access_mode、policy_version、resource_etag。Config 含 agent_code、role_name、sdlc_stage、goal、backstory、system_prompt、is_active、config_version、resource_etag，仅管理员可读配置 |
-| Run、Gate | Run 含 run_id、agent_code、status、mode、reason?、output?、gate_id?。Gate 含 gate_id、gate_kind、run_id、draft_version、decision_status、draft?。教师概要不含可编辑正文 |
+| Run、Gate | Run 含 run_id、agent_code、status、mode、source?、input_revision?、context_run_id?、reason?、output?、gate_id?、decision_status?、feedback?。驳回意见只给有权组长。Gate 含 gate_id、gate_kind、run_id、draft_version、decision_status、draft?。教师概要不含可编辑正文 |
 | Task | id、task_code、title、description、status、assignee_id?、estimated_hours、required_skills[]、dependencies[]、blocked_by[]、deliverable_kind、acceptance、due_at?、ai_assisted、current_submission?、state_version、resource_etag |
 | Submission | submission_id、version_no、task_id、submitted_at、original_name、review_status、review_revision、evidence_items[]、suggestions[]。无实际文件路径 |
 | Event、Stats | Event 含 id、created_at、actor_type、actor_label、action_type、summary、task_id?、关联业务编号。Stats 含 as_of、members[]、team_task_count。每人返回 user_id、task_count、on_time_count、estimated_hours、ai_task_count、ai_ratio?、active_count |
@@ -53,16 +53,16 @@ User 包含 id、username、display_name、role、csrf_token。Course 包含 id�
 | PATCH /api/auth/me | skills[]、weekly_hours 非负整数，至少一项 | 200 Profile，GET me 同步补画像 |
 | POST /api/demo/session | 预置视角代号，独立演示环境限定 | 200 User，正式环境不注册 |
 | POST /api/courses | course_code、course_name、semester、timezone | 201 Course，任课教师从会话取得 |
-| GET C/members | 候选列表或教师名单，按调用者裁剪 | 200 分页候选或 Enrollment |
+| GET C/members | 教师读本课名单。组长须传 project_id，按课程、项目与身份核验 | 200 分页 Enrollment 或仅 user_id、display_name 的候选列表 |
 | PUT C/enrollments/{user_id} | status、can_create_project | 201 新建或 200 更新 Enrollment |
 | GET、PUT C/ai-policy | 写入只传 access_mode | 200 Policy |
 | GET P/members | 含有效成员，管理视角可查停用行版本 | 200 Member 数组 |
 | PUT、DELETE P/members/{user_id} | 添加普通成员或停用，不允许传项目组长身份 | 201 或 200 Member；停用 204 |
-| POST P/agent-runs | agent_code，按角色附 user_input?、context_run_id?、task_id?。审查由提交触发，手动督导只限教师 | 202 运行受理标识 |
+| POST P/agent-runs | agent_code，按角色附 user_input?、context_run_id?、task_id?。禁止传 mode、source 和角色配置，审查只由提交或教师重试触发，手动督导只限教师 | 202 运行受理标识 |
 | GET P/agent-runs/{run_id}，GET 同路径 /events | 无正文 | 200 Run 或 text/event-stream |
 | GET P/gates，POST P/gates/{gate_id}/decision | 决定含 draft_version、decision、feedback?，派发可含 edited_payload | 200 待决 Gate 数组或裁决结果 |
 | GET P/tasks | 可按负责人、状态过滤 | 200 Task 数组，包含当前提交与授权历史摘要 |
-| PATCH P/tasks/{task_id}/assignee | assignee_id，可空表示解除分配 | 200 Task |
+| PATCH P/tasks/{task_id}/assignee | assignee_id，仅 TODO 可传空解除，REJECTED 改派须有有效接任者 | 200 Task |
 | POST P/tasks/{task_id}/start | state_version，当前成员认领或本人开始 | 200 Task |
 | POST P/tasks/{task_id}/submissions | multipart 的 file、note?、state_version | 202 Submission，含当前轮次 |
 | GET P/submissions/{submission_id}/file | 登录后按版本下载 | 200 受限字节流，下载文件名安全编码 |
@@ -73,7 +73,13 @@ User 包含 id、username、display_name、role、csrf_token。Course 包含 id�
 | PATCH P/repository | provider、git_repo_url | 200 规范仓库标识、绑定版本、resource_etag。凭据另管 |
 | POST /api/webhooks/{provider}/{project_key} | 原请求体与提供方验证信息，限绑定仓库 | 验证后新投递、重复、ping 均可 204，只有新 push 进入统计 |
 
-项目详情目标补充冻结 SRS、已确认契约的只读视图和绑定版本。上述字段需随功能切片评审。阶段动作、人工审查和开发辅助不可借通用运行接口绕过。
+项目详情目标补充冻结 SRS、已确认契约的只读视图和绑定版本。在需求、规划阶段仅组长另见 `latest_run_id`，按对应角色最大 input_revision 取值，无运行返回 null。重登先取该引用，再并行读取运行与待决列表，无引用只读列表。运行失败仍可从 context_run_id 追溯上一轮，读取逐次鉴权。门禁裁决只用当前待决的编号和版本。
+
+开发辅助的 `mode` 是环境，`source` 是交付来源。SCAFFOLD_ONLY 的内部模板选择见 [15](./15-agents.md)。成功发布后 GET Run 的输出示例如下。task_code 取自绑定任务，rendered 为白名单模板渲染正文。FULL 使用已校验的任务级参考结构。撤权时 GET、SSE 和重放均不得交付受限内容，进度事件不含正文。
+
+~~~json
+{"run_id":"r7","agent_code":"dev_assistant","mode":"live","status":"SUCCEEDED","source":"TEMPLATE","output":{"kind":"SCAFFOLD_ONLY","task_code":"T1","template_ids":["ROUTE"],"rendered":"POST /reservations"}}
+~~~
 
 ## 3. DEV-020a 交接样例
 

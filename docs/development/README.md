@@ -8,7 +8,7 @@
 
 1. 按[工作树隔离](./local-development.md)建立独立分支和工作树，从[仓库根规则](../../AGENTS.md)开始。Windows 日常开发优先用 [WSL + Podman 手册](./podman-wsl.md)，Docker Compose 整栈验收单独运行。
 2. 确认当前工作项、负责文件与对应 FR/TC。先读 [DEV-010 架构与接口](./architecture.md) 和 [验收记录](./acceptance.md)；涉及变更时查 [合并规则](./change-management.md)。
-3. 对照 [10 技术选型与工程约定](./10-engineering.md)及 [11 开发顺序与交接](./11-work-plan.md)。下一既定业务切片为 DEV-020a（FR-07／TC-04 的需求草案、驳回与组长锁定子集），按授权任务开始。WBS 派发、真实模型和更后阶段另列。
+3. 对照 [10 技术选型与工程约定](./10-engineering.md)及 [11 开发顺序与交接](./11-work-plan.md)。下一既定业务切片为 DEV-020a，以 11 第 2 节界定的需求草案、驳回与组长锁定子集为准，按授权任务开始。WBS 派发、真实模型和更后阶段另列。
 
 集成负责人维护 10 和两条环境手册，项目负责人维护 11 的范围与依赖。模块负责人随实现同步细节和测试，QA 独立复验。
 
@@ -33,7 +33,7 @@
 | 需求和架构 | [领域词汇](../../GLOSSARY.md)、[12 权限矩阵与状态机](./12-domain.md) |
 | 数据与契约 | [13 物理字典与 ER 图](./13-physical-model.md)、[14 API 与请求响应](./14-api-guide.md) |
 | 智能体与业务服务 | [15 五类角色、提示词、图与恢复](./15-agents.md)、[输出结构](./contracts/agent-output.v1.schema.json)、[正反例](./contracts/agent-examples.v1.json) |
-| 项目与集成 | [16 AI 协作规范](./16-ai-collaboration.md)、[任务交接模板](./work-card-template.md)、[20 准备清单](./20-readiness.md) |
+| 项目与集成 | [16 AI 协作规范](./16-ai-collaboration.md)、[任务交接模板](./work-card-template.md)、[20 准备清单](./20-readiness.md)、[21 全局设计评审](./21-design-review.md) |
 | 前端与交互 | [17 页面清单和导航](./17-pages.md)、[本地静态原型](./prototype.html) |
 | 规划、审查与报表模块 | [18 分配、审查、风险与考核算法](./18-algorithms.md) |
 | QA 与集成 | [19 测试数据、持续集成和恢复演练](./19-verification-ops.md) |

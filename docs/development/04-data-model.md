@@ -52,7 +52,7 @@
 | 表 | 字段 / 业务约束 | 唯一约束 |
 | --- | --- | --- |
 | `course_enrollments` | `course_id`、`user_id`、`status`、`can_create_project`、`granted_by`、`created_at`、`updated_at`。教师授予有效课程资格，演示环境预置。停用必须先解决活跃小组中的组长或已指派任务等约束。 | `(course_id,user_id)` |
-| `agent_runs` | `run_id`、`project_id`、`agent_code`、`requested_by`、`context_run_id`、可空 `task_id` / `submission_id`、`mode`、`input_revision`、`config_version`、`output_schema_version`、可空 `policy_version`、`status`、`input_snapshot_json`、`result_json`、`checkpoint_sync_state`、`created_at`、`updated_at`。需求输入版本在项目锁内递增，重放沿用原记录。 | 主键 `run_id`，唯一 `(project_id,agent_code,input_revision)`，其他无需版本的运行可为空。索引 `(project_id,status,updated_at)` |
+| `agent_runs` | `run_id`、`project_id`、`agent_code`、`requested_by`、`context_run_id`、可空 `task_id` / `submission_id`、`mode`、`input_revision`、`config_version`、`output_schema_version`、可空 `policy_version`、`status`、`input_snapshot_json`、`result_json`、`attempts_json`、`checkpoint_sync_state`、`checkpoint_revision`、`created_at`、`updated_at`。需求与规划分别在项目锁内按角色递增输入版本，运行快照固化适用的冻结版本或审查轮次，重放沿用原记录。 | 主键 `run_id`，唯一 `(project_id,agent_code,input_revision)`，其他无需版本的运行可为空。索引 `(project_id,status,updated_at)` |
 | `workflow_gates` | `gate_id`、`project_id`、`run_id`、`gate_kind`（SRS_LOCK/WBS_DISPATCH）、`draft_version`、`draft_snapshot_json`、`decision_status`、`decision_by`、`decision_at`、`decision_note`。被取代的候选记 REJECTED 并标明系统取代，不伪造人工裁决。 | 主键 `gate_id`，唯一 `(project_id,gate_kind,draft_version)` 和 `(run_id,gate_kind)`。另以待决槽保证同项目同类至多一件待决。 |
 | `task_submissions` | `submission_id`、`project_id`、`task_id`、`version_no`、`submitted_by`、`file_key`、`original_name`、`media_type`、`size_bytes`、`sha256`、`submitted_at`、`note`、`review_status`、`review_revision`、`review_evidence_json`、`reviewed_by`、`reviewed_at`、`due_at_snapshot`。正文和附件元数据不可覆盖；每次复核或打回保留事件快照。 | `(task_id,version_no)` 与 `file_key`；审查更新要求匹配当前提交和审查轮次 |
 | `command_receipts` | `actor_user_id`、`action`、`target_scope`、`idempotency_key`、`request_hash`、`response_json`、`created_at`。相同请求重放只返本条结果；附件请求摘要含文件哈希。 | `(actor_user_id,action,target_scope,idempotency_key)` |
@@ -60,7 +60,7 @@
 
 **会话表** `browser_sessions` 以 `token_hash` 为主键，`user_id` 引用账号，记录 `created_at` 与带索引的 `expires_at`。只保存会话摘要。读取时要求未过期且账号有效，注销删除当前记录。课程与项目权限在请求时另查。
 
-**门禁并发**：参照现有活动组长唯一约束，待决槽在 PENDING_CONFIRM 时为 1，其他状态为空，唯一键为 `(project_id,gate_kind,pending_slot)`。同事务先关闭旧候选再插入新版。需求草案可沿用运行的输入版本，允许追问使版本号不连续。人工裁决要求操作者与时间，系统取代保留来源与时间，排除在个人协作计数之外。
+**门禁并发**：参照现有活动组长唯一约束，待决槽在 PENDING_CONFIRM 时为 1，其他状态为空，唯一键为 `(project_id,gate_kind,pending_slot)`。同事务先关闭旧候选再插入新版。需求与规划草案各用对应运行的输入版本，允许追问使版本号不连续。人工裁决要求操作者与时间，系统取代保留来源与时间，排除在个人协作计数之外。 有图时门禁变化按 [15](./15-agents.md) 更新对应运行的同步版本与待同步标记。
 
 **跨表外键**：所有非空 `project_id` 引用 `projects.id`，课程资格的用户、授权人引用 `users.id`。对 `tasks` 与 `agent_runs` 分别建立 `(project_id,id)`、`(project_id,run_id)` 唯一键，供草案、交付与运行使用同项目的复合外键。`task_submissions` 以 `submission_id` 为主键，另须建立 `(project_id,task_id,submission_id)` 唯一键供复合引用。`workflow_gates(project_id,run_id)` 对应本项目运行，`task_submissions(project_id,task_id)` 对应本项目任务。`agent_runs` 的任务、提交和前序运行引用可空，但非空必须匹配同一项目，提交非空时任务必填并与提交匹配。`tasks.current_submission_id` 保持可空，在创建提交表后以 `(project_id,id,current_submission_id)` 添加指向交付 `(project_id,task_id,submission_id)` 的复合外键。写入顺序为先有任务、再新增提交、最后更新当前提交指针。范围权限在查询层仍需独立复核。
 
@@ -72,7 +72,7 @@
 
 1. **确认与派发。** 锁定项目和门禁，重校验角色、阶段和版本；确认后同事务写冻结基线或整批任务、门禁、审计、回执与图恢复标记。事务失败不能留下半批任务。重放先按当前作用域检查授权，不能绕过已撤销的访问权。
 
-2. **任务与附件。** 文件首先完成私有落盘，随后在业务事务登记新版本、更新当前提交 ID、待审状态及日志。失败后以标记清理未被任何提交引用的临时文件，不能误删历史版本。异步审查通过“任务当前提交 ID + review_revision + 当前待审状态”比对，拒绝迟到结果覆盖。归档与重开写事件，不物理删除历史。
+2. **任务与附件。** 文件首先完成私有落盘，随后在业务事务登记新版本、更新当前提交 ID、待审状态、首轮审查运行、日志及回执。失败后以标记清理未被任何提交引用的临时文件，不能误删历史版本。异步审查通过“任务当前提交 ID + review_revision + 任务 PENDING_REVIEW + 提交 QUEUED”比对，拒绝迟到结果覆盖。归档与重开写事件，不物理删除历史。
 
 3. **策略与日志。** 教师策略更新提升 `policy_version` 并写课程审计；成功释放辅助结果时重读版本。政策拦截事件不更改任务标志。日志快照去标识和避免原文泄漏，只保留必要业务字段。统计重算使用事件和版本，而非可变姓名。
 
