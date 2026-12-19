@@ -89,7 +89,7 @@ U06 用新幂等键 POST P/agent-runs。202 返回新运行编号，重放同键
 {"agent_code":"req_analyst","context_run_id":"r42","user_input":"只允许一次成功，其余请求提示时段不可用。"}
 ~~~
 
-U07 的编辑稿采用 [规划输出结构](./contracts/agent-output.v1.schema.json) 作为 edited_payload，按 [03](./03-contracts.md) 重新发起规划。未复核内容直接确认返回 409 REVIEW_REQUIRED，保留本地编辑。客户端伪造 sender、顾问意见或未知字段返回 422。无权限按对象可见性返回 403 或 404。
+U07 仅允许编辑已发布且仍可见的稿件。首次受阻无稿时，沿用补答请求并将 agent_code 改为 arch_planner，context_run_id 指向受阻的规划运行。U07 的编辑稿采用 [规划输出结构](./contracts/agent-output.v1.schema.json) 作为 edited_payload，按 [03](./03-contracts.md) 重新发起规划。未复核内容直接确认返回 409 REVIEW_REQUIRED，保留本地编辑。客户端伪造 sender、顾问意见或未知字段返回 422。无权限按对象可见性返回 403 或 404。
 
 查询逐次核权。需求与规划分歧仅本组有效组长可见。辅助仅原请求人按任务和当前策略读取。正式审查只返回获准的提交证据，督导只返回获准的风险摘要。教师门禁概要、项目时间轴和 SSE 不包含内部消息、快照、未发布候选或模型推理。
 

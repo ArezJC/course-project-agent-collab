@@ -19,7 +19,7 @@
 **协作切片**。保留主责 agent_code 和原 thread_id，图只增加协作状态、轮次、最新消息序号与候选引用。服务按 [22](./22-collaboration.md) 选择咨询角色，并按 [23](./23-messages.md) 构造内部消息。主责输出仍走原结构。咨询输出不得进入主责写入接口。DEV-020a 的独立样例不执行此切片。
 
 - GET 运行可返回 [14 的协作摘要](./14-api-guide.md)。NEEDS_HUMAN 只返回问题和可见依据。组长用新键向原角色提交 context_run_id 和 user_input，按新输入版本复核，不从客户端接受意见、轮次或参与者列表。
-- 编辑 WBS 用新键 POST P/agent-runs，传 arch_planner、同项目原规划 context_run_id 与完整 edited_payload。核对前序、阶段及冻结版本，重跑规则和复核。提交编辑稿不等于确认派发。裁决时若附带不同的内容，返回 409 REVIEW_REQUIRED。内容一致按规范化业务对象比对，不凭客户端声明的摘要。
+- 编辑 WBS 用新键 POST P/agent-runs，传 arch_planner、同项目已发布且仍有权读取的原规划 context_run_id 与完整 edited_payload。首次规划遇到 NEEDS_HUMAN 且没有可见稿时仅能补答，拿未发布运行提交编辑稿返回 409 REVIEW_REQUIRED。核对前序、阶段及冻结版本，重跑规则和复核。提交编辑稿不等于确认派发。裁决时若附带不同的内容，返回 409 REVIEW_REQUIRED。内容一致按规范化业务对象比对，不凭客户端声明的摘要。
 - 开新门禁时核验 AGREED、运行与最终候选同版，裁决时再次核对绑定关系与权限。候选未通过不得开门禁。新运行失败不撤销旧版已获复核的待决。
 
 1. **需求对齐：** `SrsDraft` 输出 `project_summary`、`scope`、`functional_requirements`、`non_functional_constraints`、`acceptance_criteria`、`missing_questions`。若缺关键信息，展示追问，后续用 `context_run_id` 衔接同一项目输入；齐备才形成门禁。需求和验收条目编号稳定，错误引用不允许采纳。
