@@ -34,6 +34,7 @@
 | 数据与契约 | [13 物理字典与 ER 图](./13-physical-model.md)、[14 API 与请求响应](./14-api-guide.md) |
 | 智能体与业务服务 | [15 五类角色、提示词、图与恢复](./15-agents.md)、[输出结构](./contracts/agent-output.v1.schema.json)、[正反例](./contracts/agent-examples.v1.json) |
 | P0 多智能体协作 | [22 架构](./22-collaboration.md) · [23 消息](./23-messages.md) · [24 上下文](./24-context.md) · [25 仲裁](./25-negotiation.md) · [26 时序](./26-sequences.md) · [27 安全与预算](./27-guardrails.md) · [28 评测](./28-evaluation.md)。各篇维护人见 22 |
+| 模型治理与集成 | [29 Token 与预算](./29-token-governance.md) · [30 混合路由](./30-model-routing.md) · [31 多供应商](./31-provider-integration.md) · [32 用量与质量对照](./32-cost-evaluation.md) · [离线算例](./contracts/cost-examples.v1.json)。各篇首段列维护人 |
 | 项目与集成 | [16 AI 协作规范](./16-ai-collaboration.md)、[任务交接模板](./work-card-template.md)、[20 准备清单](./20-readiness.md)、[21 全局设计评审](./21-design-review.md) |
 | 前端与交互 | [17 页面清单和导航](./17-pages.md)、[本地静态原型](./prototype.html) |
 | 规划、审查与报表模块 | [18 分配、审查、风险与考核算法](./18-algorithms.md) |

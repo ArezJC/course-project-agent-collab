@@ -1,6 +1,6 @@
 # 13 MySQL 物理设计与迁移顺序
 
-由数据与后端负责人维护。[04](./04-data-model.md) 定义业务语义。以下为 H1.1 + CR-002 目标字段方案，不能直接作为 DDL 执行。已存在的字段以 [schema_v1.py](../../backend/app/schema_v1.py) 为准。未提供的列、索引与约束需要后续新迁移和评审。
+由数据与后端负责人维护。[04](./04-data-model.md) 定义业务语义。以下为 H1.1 + CR-002 + CR-003 目标字段方案，不能直接作为 DDL 执行。已存在的字段以 [schema_v1.py](../../backend/app/schema_v1.py) 为准。未提供的列、索引与约束需要后续新迁移和评审。
 
 ## 1. 主体关系
 
@@ -18,6 +18,9 @@ erDiagram
   projects ||--o{ agent_runs : requests
   agent_configs ||--o{ agent_runs : configures
   agent_runs ||--o| workflow_gates : proposes
+  agent_runs ||--o{ model_attempts : incurs
+  agent_configs ||--o{ model_attempts : executes
+  model_budgets }|--o{ model_attempts : constrains
   projects ||--o{ tasks : dispatches
   tasks ||--o{ task_submissions : versions
   task_submissions o|--o{ agent_runs : reviewed_by
@@ -76,7 +79,7 @@ agent_runs
   run_id V64 PK, project_id B, agent_code V40, requested_by B?, context_run_id V64?
   task_id B?, submission_id V64?, mode E(fixture,live), input_revision I?
   config_version I, output_schema_version V32, policy_version I?, status V32
-  input_snapshot_json J, result_json J?, collaboration_json J?, attempts_json J?, checkpoint_sync_state V16
+  input_snapshot_json J, result_json J?, collaboration_json J?, checkpoint_sync_state V16
   checkpoint_revision I=0
   created_at T, updated_at T
 workflow_gates
@@ -87,7 +90,7 @@ workflow_gates
 
 - 配置编码限定 [15](./15-agents.md) 的五项，课程策略只允许 dev_assistant，唯一键 (course_id,agent_code)。运行和策略引用稳定编码。配置初始化可无更新人，之后记录管理员；策略更新人必须是任课教师。未写策略时返回虚拟版本 0、OFF。
 - 运行唯一键 (project_id,run_id)、(project_id,agent_code,input_revision)，索引 (project_id,status,updated_at)。前序运行必须同项目同角色。需求和规划输入版本必填，在项目锁内按角色取当前最大值加一，运行历史不可物理删除。定时督导可无 requested_by，快照注明触发来源。输入快照保存适用配置版本、内部配置快照、适用的冻结版本、审查轮次、检查编号映射、必要上下文引用和输入摘要，禁止保存密钥。图线程可由稳定运行 ID 派生。
-- `attempts_json` 仅真实外呼使用。按 [15](./15-agents.md) 在运行行锁内追加尝试并条件结算，序号不可复用。`result_json` 存输出来源和授权交付快照，API 不返回内部尝试记录。检查点版本从 0 递增，按运行和版本条件确认。
+- 真实调用尝试只在 model_attempts 记录，序号不可复用。`result_json` 存输出来源和授权交付快照，API 不返回内部尝试记录。检查点版本从 0 递增，按运行和版本条件确认。
 - collaboration_json 为 [24](./24-context.md) 的受限版本化对象。协作运行受理时同事务写 PREPARING、round=0、last_seq=0、角色配置版本与绝对截止时刻，消息按 [23](./23-messages.md) 序号追加。按主键读取，无需对 JSON 全文检索。保护历史空值，禁止回填虚假同意。
 - 门禁引用 (project_id,run_id)。唯一键 (run_id,gate_kind)、(project_id,gate_kind,draft_version)、(project_id,gate_kind,pending_slot)，待决槽为 1，其余 NULL。待决时无决定人和时间，人工操作必须两者齐备。系统取代时记录时间和来源。驳回意见与系统取代原因不得混计。
 
@@ -123,6 +126,29 @@ repo_push_events
 - 所有非空项目、课程、任务、用户及配置引用必须有父记录。事件按 (project_id,created_at,id)、(course_id,created_at,id) 建索引。人类事件必须有账号，智能体事件保留角色编码。定时触发、系统取代和仓库投递在对应运行或事件载荷中区分来源，不伪造人类操作；原始推送只入收件表。回执键存摘要，不能把用户原键或会话值写进日志。 项目内命令的 target_scope 用 project 加分隔符及项目数字 ID，门禁和提交等完整 ID 参与请求摘要，不截断存进 V60。
 - 仓库事件唯一键 (project_id,provider,repo_binding_version,delivery_key)，索引 (project_id,occurred_at)，提交数非负。业务关系默认限制删除，归档、停用和软删除保留追溯历史。会话失效单独清理。
 
+### 模型预算和调用明细
+
+~~~text
+model_budgets
+  budget_id B PK, scope E(LAB,COURSE,PROJECT,USER,ROLE,RUN), scope_key V128
+  period_start T, period_end T?, policy_version I, frozen F=0
+  token_limit B, used_tokens B=0, held_tokens B=0
+  micro_limit B, used_micro B=0, held_micro B=0, alerts_json J=[]
+model_attempts
+  run_id V64, attempt_no I, agent_code V40, step V40, round_no I, request_seq I?
+  lab_id B, course_budget_id B, project_budget_id B, user_budget_id B, role_budget_id B, run_budget_id B
+  provider V40, account_alias V64, model V128, request_ref V128?
+  route_snapshot_json J, rate_snapshot_json J, limit_snapshot_json J
+  status E(RESERVED,UNKNOWN,SETTLED,VOID), reserved_tokens B, reserved_micro B
+  input_tokens B?, cached_input_tokens B?, output_tokens B?, reasoning_tokens B?, charged_micro B?
+  outcome V40?, intent_at T, resolved_at T?, latency_ms B?, reconciliation_json J=[]
+  PK(run_id,attempt_no)
+~~~
+
+- budget_id 为自增主键。范围键由服务编码，LAB 使用试验编号，COURSE 与 PROJECT 用对应主键，USER 和 ROLE 用课程编号加主体或角色编码，RUN 用主运行编号。按 (scope,scope_key,period_start) 唯一，周期变更时锁同一上级对象并检查重叠。仅 RUN 可无结束时间，按范围和主运行唯一。限额、已用和预留为非负整数，实际超出时冻结并保留差额。alerts_json 条目按周期内档位唯一，记录时间与当时占用。
+- run_id 和 agent_code 分别外键指向运行和实际执行角色，六个额度 ID 均外键指向 model_budgets.budget_id。按 [29](./29-token-governance.md) 锁定并验证范围、主体、项目、周期与版本。每次分配新尝试号。快照固定策略与原因、供应商区域和模型实际版、计价区间和费率、输入输出上界及六项额度版本。不得写入模板正文、凭据或请求原文。
+- 唯一 (provider,account_alias,request_ref)。索引 (status,intent_at)、(intent_at,agent_code,provider,model)。UNKNOWN 允许实耗为空，SETTLED 必须有可靠总量和金额，VOID 必须有未收费且未消耗的依据。核账记录按更正编号在行锁内去重，追加证据引用及更正前后值，保留原始结算。旧版方案的运行内尝试字段不作为另一份账本。
+
 ## 3. 迁移与验收
 
 | 顺序 | 前置、迁移内容 | 拒绝或回退条件 |
@@ -131,6 +157,7 @@ repo_push_events
 | 需求 | 加配置、运行、门禁、冻结正文及必要审计扩展。任务与提交未存在时推迟外键 | 既有锁定时间无正文则需真实来源补齐，禁止虚构。历史 PROJECT_CREATED 须原样可查 |
 | P0 协作 | 在已有运行记录增加可空 collaboration_json，旧单角色样例与协作验收库分离 | 恢复时验证消息与候选绑定。存在协作历史不得直接删除字段或用旧程序继续裁决 |
 | 团队与规划 | 加画像与关系版本、任务、成员约束、分配索引 | 既有成员和工时异常先处理，不能从接过任务反推资格 |
+| 真实外呼前 | 先建立预算表及六类额度，再建立调用明细及索引。RUN 行随新运行生成。预演重复回报和并发预留 | 未核平或无有效限额则保持外呼关闭。回退先停发并对账，保留明细和历史配置，禁止直接删账 |
 | 治理和交付 | 策略、提交、审查轮次及复合引用，最后加当前提交外键 | 验证跨组关联失败、同任务新旧版本可查、无孤立文件 |
 | 仓库与督导 | 仓库身份、绑定版本、推送去重和风险查询索引 | 绑定变化不可让旧投递计入新绑定 |
 

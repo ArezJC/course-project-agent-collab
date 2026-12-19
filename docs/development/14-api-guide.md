@@ -70,6 +70,7 @@ User 包含 id、username、display_name、role、csrf_token。Course 包含 id�
 | POST P/stage-actions | action、stage_version，归档附 evaluation，退回附 task_ids[] 和 reason | 200 Project 和 reopened_task_ids[] |
 | GET P/timeline、GET P/stats | cursor?、limit?、as_of? | 200 分页 Event 或 Stats |
 | GET /api/admin/agent-configs、PUT /api/admin/agent-configs/{agent_code} | 写上述 Config 的可编辑字段，固定编码、权限与版本不可写 | 200 Config 数组或单项 |
+| GET /api/admin/model-usage | from、to 为 UTC 日期，按 [平台汇总](#usage) 取值 | 200 UsageSummary，管理员专用 |
 | PATCH P/repository | provider、git_repo_url | 200 规范仓库标识、绑定版本、resource_etag。凭据另管 |
 | POST /api/webhooks/{provider}/{project_key} | 原请求体与提供方验证信息，限绑定仓库 | 验证后新投递、重复、ping 均可 204，只有新 push 进入统计 |
 
@@ -98,6 +99,25 @@ U07 仅允许编辑已发布且仍可见的稿件。首次受阻无稿时，沿�
 ~~~json
 {"run_id":"r7","agent_code":"dev_assistant","mode":"live","status":"SUCCEEDED","source":"TEMPLATE","output":{"kind":"SCAFFOLD_ONLY","task_code":"T1","template_ids":["ROUTE"],"rendered":"POST /reservations"}}
 ~~~
+
+## Usage
+
+`GET /api/admin/model-usage?from=2026-12-01&to=2026-12-02` 使用左闭右开 UTC 日期范围，最多 31 天。服务按发送意图日期、角色、供应商别名、模型分组。totals 和 rows 只统计所选时段，lab 单独反映当前试验批次累计占用。示例使用 [32](./32-cost-evaluation.md) 中同一天的 A1、B1、A2，假定该批只有这三笔。
+
+~~~json
+{
+  "as_of":"2026-12-02T00:00:00Z",
+  "from":"2026-12-01","to":"2026-12-02","currency":"CNY",
+  "totals":{"used_tokens":11700,"charged_micro":16840,"held_tokens":8000,"held_micro":28000,"unknown_count":1},
+  "rows":[
+    {"day":"2026-12-01","agent_code":"req_analyst","provider":"A","model":"sample-a","input_tokens":5000,"output_tokens":1000,"charged_micro":14080,"held_tokens":8000,"held_micro":28000,"unknown_count":1},
+    {"day":"2026-12-01","agent_code":"arch_planner","provider":"B","model":"sample-b","input_tokens":4800,"output_tokens":900,"charged_micro":2760,"held_tokens":0,"held_micro":0,"unknown_count":0}
+  ],
+  "lab":{"used_micro":16840,"held_micro":28000,"micro_limit":50000000,"used_tokens":11700,"held_tokens":8000,"token_limit":1000000,"alert_level":0,"frozen":false}
+}
+~~~
+
+alert_level 为当前占用的最高档 0、50、80、100。未配置试验时 lab 为 null，空时段返回空 rows。仅确认用量进 used_tokens，待核账保留预留，不加进 charged_micro。数据按同一读取快照返回。禁止 project_id、user_id、course_id 过滤和下钻，不返回完整供应商请求号、内部地址或正文。非管理员 403，非法日期与额外参数 422。返回标记为私有且禁止缓存。
 
 ## 3. DEV-020a 交接样例
 

@@ -33,6 +33,7 @@
 | 后端 | Python 3.12，按测试锁校验哈希，在 backend 执行 `python -m pytest -q tests/test_config.py tests/test_migration.py` | 离线 SQL 证据单列，禁止将无数据库的结果记作集成 |
 | 数据库 | 每次新建私有 MySQL 8.4 服务和随机测试凭据，APP_ENV=test，独立 _test 空库，迁移后执行 `python -m pytest -q -rs` | 必验用例失败、未发现、跳过都不能通过。用例涉及迁移时加测上一个版本的虚构数据升级 |
 | HTTP 与浏览器 | 本机可用 [Podman](./podman-wsl.md) 的 test、smoke。目标环境用 [Compose](./local-development.md)，从空卷初始化后测登录、权限、提交和恢复 | 记服务版本、退出码和脱敏证据。浏览器自动化未具备时由独立 QA 手工复核 |
+| 模型治理 | [32 费用样例](./32-cost-evaluation.md) 逐笔复算，隔离库分别做并发占额、失败补核、权限和切换演练 | 脱敏记录尝试号、各范围余额及账单差异，不能用离线回包替代两家真实验收 |
 | 条件性外部验收 | 独立审批后使用专用模型预算或测试仓库，不能对未受信贡献开放秘密 | 没有许可就标待验。不能用样例结果关闭真实集成项 |
 
 文档改动可只跑相关静态检查。公共接口、授权、模型和迁移的变更必须覆盖相应上下游。建议 CI 使用只读仓库权限，锁定第三方动作完整提交，隔离外部 PR 与需要凭据的任务，缓存只含公开依赖。退出时只释放本次创建且归属明确的临时资源。参考 [GitHub Actions 安全使用](https://docs.github.com/en/actions/reference/security/secure-use)。
