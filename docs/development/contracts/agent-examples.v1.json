@@ -1,0 +1,244 @@
+{
+  "valid": {
+    "req_analyst": {
+      "project_summary": "实验室预约",
+      "scope": [
+        "预约与取消"
+      ],
+      "functional_requirements": [
+        {
+          "id": "F1",
+          "statement": "取消后释放时段"
+        }
+      ],
+      "non_functional_constraints": [
+        {
+          "id": "N1",
+          "statement": "预约编号不可重复"
+        }
+      ],
+      "acceptance_criteria": [
+        {
+          "id": "A1",
+          "requirement_ids": [
+            "F1",
+            "N1"
+          ],
+          "expected": "取消后可再预约，产生新的唯一编号"
+        }
+      ],
+      "missing_questions": []
+    },
+    "arch_planner": {
+      "architecture_contract": {
+        "tables": [
+          {
+            "name": "reservations",
+            "fields": [
+              "id 唯一键",
+              "slot_id 时段",
+              "status 状态"
+            ]
+          }
+        ],
+        "endpoints": [
+          {
+            "method": "POST",
+            "path": "/reservations",
+            "request": "时段编号",
+            "response": "预约编号"
+          }
+        ]
+      },
+      "tasks": [
+        {
+          "task_code": "T1",
+          "title": "预约与取消接口",
+          "description": "保留取消历史并释放时段",
+          "acceptance_ids": [
+            "A1"
+          ],
+          "checks": [
+            "README.md",
+            "requirements.txt",
+            "核对唯一索引与取消逻辑"
+          ],
+          "deliverable_kind": "SOURCE",
+          "dependencies": [],
+          "required_skills": [
+            "Python"
+          ],
+          "estimated_hours": 4,
+          "suggested_member": "M1",
+          "due_at": null,
+          "reason": "技能匹配且本周尚余六小时"
+        }
+      ]
+    },
+    "dev_assistant": {
+      "kind": "FULL",
+      "task_code": "T1",
+      "reference": "在同一事务中标记已取消并释放时段。",
+      "explanation": "避免出现取消成功但时段仍占用。",
+      "limitations": [
+        "仍需验证并发情况"
+      ]
+    },
+    "quality_reviewer": {
+      "outcome": "INCONCLUSIVE",
+      "evidence_items": [
+        {
+          "acceptance_id": "A1",
+          "finding": "UNKNOWN",
+          "location": "E1",
+          "observation": "仅见取消说明，无法证实新编号唯一"
+        }
+      ],
+      "missing_items": [
+        "A1 的唯一性证据"
+      ],
+      "suggestions": [
+        "补充约束定义和测试记录"
+      ]
+    },
+    "progress_supervisor": {
+      "summary": "有一项依赖阻塞",
+      "risks": [
+        {
+          "risk_id": "R1",
+          "description": "T2 依赖尚未完成的 T1",
+          "action": "请负责人核实上游进度"
+        }
+      ],
+      "weekly_points": [
+        "本周 T1 已开始"
+      ]
+    }
+  },
+  "invalid": {
+    "req_analyst": {
+      "project_summary": "实验室预约",
+      "scope": [
+        "预约与取消"
+      ],
+      "functional_requirements": [
+        {
+          "id": "F1",
+          "statement": "取消后释放时段"
+        }
+      ],
+      "non_functional_constraints": [
+        {
+          "id": "N1",
+          "statement": "预约编号不可重复"
+        }
+      ],
+      "acceptance_criteria": [],
+      "missing_questions": []
+    },
+    "arch_planner": {
+      "architecture_contract": {
+        "tables": [
+          {
+            "name": "reservations",
+            "fields": [
+              "id 唯一键",
+              "slot_id 时段",
+              "status 状态"
+            ]
+          }
+        ],
+        "endpoints": [
+          {
+            "method": "POST",
+            "path": "/reservations",
+            "request": "时段编号",
+            "response": "预约编号"
+          }
+        ]
+      },
+      "tasks": [
+        {
+          "task_code": "T1",
+          "title": "预约与取消接口",
+          "description": "保留取消历史并释放时段",
+          "acceptance_ids": [
+            "A1"
+          ],
+          "checks": [
+            "README.md",
+            "requirements.txt",
+            "核对唯一索引与取消逻辑"
+          ],
+          "deliverable_kind": "SOURCE",
+          "dependencies": [],
+          "required_skills": [
+            "Python"
+          ],
+          "estimated_hours": 9,
+          "suggested_member": "M1",
+          "due_at": null,
+          "reason": "技能匹配且本周尚余六小时"
+        }
+      ]
+    },
+    "dev_assistant": {
+      "kind": "SCAFFOLD_ONLY",
+      "template_ids": [
+        "ROUTE"
+      ],
+      "reference": "越界正文"
+    },
+    "quality_reviewer": {
+      "outcome": "PASS",
+      "evidence_items": [
+        {
+          "acceptance_id": "A1",
+          "finding": "UNKNOWN",
+          "location": "E1",
+          "observation": "仅见取消说明，无法证实新编号唯一"
+        }
+      ],
+      "missing_items": [
+        "A1 的唯一性证据"
+      ],
+      "suggestions": [
+        "补充约束定义和测试记录"
+      ]
+    },
+    "progress_supervisor": {
+      "summary": "有一项依赖阻塞",
+      "risks": [
+        {
+          "risk_id": "R1",
+          "description": "T2 依赖尚未完成的 T1",
+          "action": "请负责人核实上游进度"
+        }
+      ],
+      "weekly_points": [
+        "本周 T1 已开始"
+      ],
+      "status": "DONE"
+    }
+  },
+  "other_valid": {
+    "req_analyst": {
+      "project_summary": "实验室预约",
+      "scope": [
+        "设备预约"
+      ],
+      "functional_requirements": [],
+      "non_functional_constraints": [],
+      "acceptance_criteria": [],
+      "missing_questions": [
+        "取消后时段是否重新开放？"
+      ]
+    },
+    "dev_assistant": {
+      "kind": "SCAFFOLD_ONLY",
+      "template_ids": [
+        "ROUTE"
+      ]
+    }
+  }
+}

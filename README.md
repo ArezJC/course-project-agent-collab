@@ -44,6 +44,9 @@ node scripts/dev.mjs smoke
 
 [同仓需求、设计、验收和运维基线](./docs/development/README.md)按 Docs-as-Code 维护。
 
+- [开发前准备清单与待决项](./docs/development/20-readiness.md)
+- [五类业务智能体设计](./docs/development/15-agents.md) · [AI 协作开发规范](./docs/development/16-ai-collaboration.md)
+- [页面与交互走查](./docs/development/17-pages.md) · [本地静态原型](./docs/development/prototype.html)
 - [首版复核：原稿差异、待决项与开发顺序](./docs/development/07-baseline-review.md)
 - [DEV-010 架构与接口](./docs/development/architecture.md)
 - [验收与未验证项](./docs/development/acceptance.md)

@@ -1,0 +1,550 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "课程项目智能体受信路由后的输出 v1",
+  "description": "运行服务按固定角色选用对应的 $defs，根联合只用于离线样例检查。",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/req_analyst"
+    },
+    {
+      "$ref": "#/$defs/arch_planner"
+    },
+    {
+      "$ref": "#/$defs/dev_assistant"
+    },
+    {
+      "$ref": "#/$defs/quality_reviewer"
+    },
+    {
+      "$ref": "#/$defs/progress_supervisor"
+    }
+  ],
+  "$defs": {
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[A-Z][A-Z0-9_-]{0,31}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "\\S"
+    },
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "statement"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/key"
+        },
+        "statement": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "criterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "requirement_ids",
+        "expected"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/key"
+        },
+        "requirement_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "expected": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "req_analyst": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_summary",
+        "scope",
+        "functional_requirements",
+        "non_functional_constraints",
+        "acceptance_criteria",
+        "missing_questions"
+      ],
+      "properties": {
+        "project_summary": {
+          "$ref": "#/$defs/text"
+        },
+        "scope": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "functional_requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requirement"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "non_functional_constraints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requirement"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "acceptance_criteria": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/criterion"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "missing_questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "if": {
+        "properties": {
+          "missing_questions": {
+            "maxItems": 0
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "functional_requirements": {
+            "minItems": 1
+          },
+          "non_functional_constraints": {
+            "minItems": 1
+          },
+          "acceptance_criteria": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_code",
+        "title",
+        "description",
+        "acceptance_ids",
+        "checks",
+        "deliverable_kind",
+        "dependencies",
+        "required_skills",
+        "estimated_hours",
+        "suggested_member",
+        "due_at",
+        "reason"
+      ],
+      "properties": {
+        "task_code": {
+          "$ref": "#/$defs/key"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "\\S"
+        },
+        "description": {
+          "$ref": "#/$defs/text"
+        },
+        "acceptance_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "deliverable_kind": {
+          "enum": [
+            "REPORT",
+            "SOURCE"
+          ]
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "required_skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "estimated_hours": {
+          "type": "number",
+          "minimum": 2,
+          "maximum": 8,
+          "multipleOf": 0.01
+        },
+        "suggested_member": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "due_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "arch_planner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "architecture_contract",
+        "tasks"
+      ],
+      "properties": {
+        "architecture_contract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tables",
+            "endpoints"
+          ],
+          "properties": {
+            "tables": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "fields"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "\\S"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
+                }
+              },
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "endpoints": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "method",
+                  "path",
+                  "request",
+                  "response"
+                ],
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "GET",
+                      "POST",
+                      "PUT",
+                      "PATCH",
+                      "DELETE"
+                    ]
+                  },
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/[^\\s]*$",
+                    "maxLength": 256
+                  },
+                  "request": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "response": {
+                    "$ref": "#/$defs/text"
+                  }
+                }
+              },
+              "minItems": 0,
+              "uniqueItems": true
+            }
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/task"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    },
+    "dev_assistant": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "template_ids"
+          ],
+          "properties": {
+            "kind": {
+              "const": "SCAFFOLD_ONLY"
+            },
+            "template_ids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/key"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "task_code",
+            "reference",
+            "explanation",
+            "limitations"
+          ],
+          "properties": {
+            "kind": {
+              "const": "FULL"
+            },
+            "task_code": {
+              "$ref": "#/$defs/key"
+            },
+            "reference": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 12000,
+              "pattern": "\\S"
+            },
+            "explanation": {
+              "$ref": "#/$defs/text"
+            },
+            "limitations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          }
+        }
+      ]
+    },
+    "quality_reviewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "evidence_items",
+        "missing_items",
+        "suggestions"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "INCONCLUSIVE"
+          ]
+        },
+        "evidence_items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "acceptance_id",
+              "finding",
+              "location",
+              "observation"
+            ],
+            "properties": {
+              "acceptance_id": {
+                "$ref": "#/$defs/key"
+              },
+              "finding": {
+                "enum": [
+                  "SUPPORTED",
+                  "CONTRADICTED",
+                  "UNKNOWN"
+                ]
+              },
+              "location": {
+                "$ref": "#/$defs/text"
+              },
+              "observation": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "missing_items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "PASS"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "missing_items": {
+            "maxItems": 0
+          },
+          "evidence_items": {
+            "items": {
+              "properties": {
+                "finding": {
+                  "const": "SUPPORTED"
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "suggestions": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "progress_supervisor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "risks",
+        "weekly_points"
+      ],
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/text"
+        },
+        "risks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "risk_id",
+              "description",
+              "action"
+            ],
+            "properties": {
+              "risk_id": {
+                "$ref": "#/$defs/key"
+              },
+              "description": {
+                "$ref": "#/$defs/text"
+              },
+              "action": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "weekly_points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      }
+    }
+  }
+}

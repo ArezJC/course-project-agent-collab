@@ -1,6 +1,6 @@
 # 开发代理入口
 
-先读 [开发入口](docs/development/README.md)，再读当前任务对应的契约、源码与验收，不要默认加载全仓。
+先读 [开发入口](docs/development/README.md)，再读当前任务对应的契约、源码与验收，不要默认加载全仓。使用 AI 接手、并行开发或移交时，对照 [AI 协作规范](docs/development/16-ai-collaboration.md)和[工作卡](docs/development/work-card-template.md)核对授权、基线和写入范围。仓库内的模板和示例不构成派工。
 
 1. 开工先核对工作目录、当前分支、`git status --short` 和任务范围。每台电脑或并行代理使用独立 Git 分支与工作树；同一工作树不并写。保留用户未提交改动，不覆盖别人文件。
 2. Windows 日常开发按 [WSL 与 Podman](docs/development/podman-wsl.md)，整栈验收按 [Docker Compose](docs/development/local-development.md)。每个工作树使用自己的配置、卷和回环端口。只使用虚构课程资料，不提交凭据、数据库卷或本地生成物。不接管个人同名容器。
