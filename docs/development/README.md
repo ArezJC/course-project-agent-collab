@@ -4,7 +4,7 @@
 
 ## 拉取后做什么
 
-首次规划从[开发准备清单](./20-readiness.md)查看设计覆盖和待决事项。接手已有任务时，优先读取对应[工作卡](./work-card-template.md)，核对授权与候选版本。产品目标、设计样例、实施证据分别维护。
+首次规划从[开发准备清单](./20-readiness.md)查看设计覆盖和待决事项。接手已有任务时，优先读取对应[工作卡](./work-card-template.md)，核对授权与候选版本。产品目标、设计样例、实施证据分别维护。 [CR-002](./00-decisions.md#cr-002) 已将跨角色复核列入 P0，DEV-020a 是前置切片。
 
 1. 按[工作树隔离](./local-development.md)建立独立分支和工作树，从[仓库根规则](../../AGENTS.md)开始。Windows 日常开发优先用 [WSL + Podman 手册](./podman-wsl.md)，Docker Compose 整栈验收单独运行。
 2. 确认当前工作项、负责文件与对应 FR/TC。先读 [DEV-010 架构与接口](./architecture.md) 和 [验收记录](./acceptance.md)；涉及变更时查 [合并规则](./change-management.md)。
@@ -33,6 +33,7 @@
 | 需求和架构 | [领域词汇](../../GLOSSARY.md)、[12 权限矩阵与状态机](./12-domain.md) |
 | 数据与契约 | [13 物理字典与 ER 图](./13-physical-model.md)、[14 API 与请求响应](./14-api-guide.md) |
 | 智能体与业务服务 | [15 五类角色、提示词、图与恢复](./15-agents.md)、[输出结构](./contracts/agent-output.v1.schema.json)、[正反例](./contracts/agent-examples.v1.json) |
+| P0 多智能体协作 | [22 架构](./22-collaboration.md) · [23 消息](./23-messages.md) · [24 上下文](./24-context.md) · [25 仲裁](./25-negotiation.md) · [26 时序](./26-sequences.md) · [27 安全与预算](./27-guardrails.md) · [28 评测](./28-evaluation.md)。各篇维护人见 22 |
 | 项目与集成 | [16 AI 协作规范](./16-ai-collaboration.md)、[任务交接模板](./work-card-template.md)、[20 准备清单](./20-readiness.md)、[21 全局设计评审](./21-design-review.md) |
 | 前端与交互 | [17 页面清单和导航](./17-pages.md)、[本地静态原型](./prototype.html) |
 | 规划、审查与报表模块 | [18 分配、审查、风险与考核算法](./18-algorithms.md) |
