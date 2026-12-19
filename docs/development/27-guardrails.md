@@ -26,7 +26,7 @@
 
 | 原因 | 运行与用户可见结果 | 不能发生 |
 | --- | --- | --- |
-| 已撤权、策略或配置变化 | BLOCKED，原因 AUTH_CHANGED，停止受限内容交付。已无权用户只得 403 或 404 | 返回旧回执中的正文或自动换用另一模型 |
+| 已撤权、策略或配置变化 | BLOCKED，原因 AUTH_CHANGED，停止受限内容交付。会话已失效返回 401，有效会话无权按可见性返回 403 或 404 | 返回旧回执中的正文或自动换用另一模型 |
 | 业务版本已过时 | SUPERSEDED，原因 STALE_INPUT，保留已有有效业务事实 | 关闭新版待决、改变已终审结果 |
 | 事实不明、无进展、轮次耗尽、完整上下文超限 | 按 [25](./25-negotiation.md) 进入 NEEDS_HUMAN，原因分别为 MISSING_FACT、NO_PROGRESS、ROUND_LIMIT、CONTEXT_LIMIT | 再请求第三轮，自动采用多数意见 |
 | 超时、尝试耗尽、Token 或费用不足、无合规候选、结果未知、响应丢失、协议非法 | 协作 STOPPED，原因 DEADLINE、ATTEMPT_LIMIT、BUDGET、NO_ROUTE、OUTCOME_UNKNOWN、RESULT_LOST、INVALID_MESSAGE。需求、规划或参考无可发布结果则 FAILED | 伪造顾问意见、借规则草案派单、隐瞒故障 |
