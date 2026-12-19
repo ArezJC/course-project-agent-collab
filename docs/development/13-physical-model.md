@@ -141,13 +141,13 @@ model_attempts
   route_snapshot_json J, rate_snapshot_json J, limit_snapshot_json J
   status E(RESERVED,UNKNOWN,SETTLED,VOID), reserved_tokens B, reserved_micro B
   input_tokens B?, cached_input_tokens B?, output_tokens B?, reasoning_tokens B?, charged_micro B?
-  outcome V40?, intent_at T, resolved_at T?, latency_ms B?, reconciliation_json J=[]
+  outcome V40?, intent_at T, dispatch_at T?, resolved_at T?, latency_ms B?, reconciliation_json J=[]
   PK(run_id,attempt_no)
 ~~~
 
 - budget_id 为自增主键。范围键由服务编码，LAB 使用试验编号，COURSE 与 PROJECT 用对应主键，USER 和 ROLE 用课程编号加主体或角色编码，RUN 用主运行编号。按 (scope,scope_key,period_start) 唯一，周期变更时锁同一上级对象并检查重叠。仅 RUN 可无结束时间，按范围和主运行唯一。限额、已用和预留为非负整数，实际超出时冻结并保留差额。alerts_json 条目按周期内档位唯一，记录时间与当时占用。
 - run_id 和 agent_code 分别外键指向运行和实际执行角色，六个额度 ID 均外键指向 model_budgets.budget_id。按 [29](./29-token-governance.md) 锁定并验证范围、主体、项目、周期与版本。每次分配新尝试号。快照固定策略与原因、供应商区域和模型实际版、计价区间和费率、输入输出上界及六项额度版本。不得写入模板正文、凭据或请求原文。
-- 唯一 (provider,account_alias,request_ref)。索引 (status,intent_at)、(intent_at,agent_code,provider,model)。UNKNOWN 允许实耗为空，SETTLED 必须有可靠总量和金额，VOID 必须有未收费且未消耗的依据。核账记录按更正编号在行锁内去重，追加证据引用及更正前后值，保留原始结算。旧版方案的运行内尝试字段不作为另一份账本。
+- 唯一 (provider,account_alias,request_ref)。索引 (status,intent_at)、(intent_at,agent_code,provider,model)。UNKNOWN 允许实耗为空，SETTLED 必须有可靠总量和金额，VOID 必须有确证未发或零用量且零费用的依据。dispatch_at 只能从空变为首次获准发送的时间，不作为已计费依据。已确认用量但费用为零仍按 SETTLED 记录。核账记录按更正编号在行锁内去重，追加证据引用及更正前后值，保留原始结算。旧版方案的运行内尝试字段不作为另一份账本。
 
 ## 3. 迁移与验收
 
