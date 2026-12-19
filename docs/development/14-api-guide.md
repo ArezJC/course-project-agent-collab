@@ -39,7 +39,7 @@ User 包含 id、username、display_name、role、csrf_token。Course 包含 id�
 | --- | --- |
 | Profile、Enrollment、Member | Profile 含 skills[]、weekly_hours、resource_etag。Enrollment 含 user_id、status、can_create_project、resource_etag。Member 含 user_id、display_name、project_role、is_active、resource_etag |
 | Policy、Config | Policy 含 course_id、access_mode、policy_version、resource_etag。Config 含 agent_code、role_name、sdlc_stage、goal、backstory、system_prompt、is_active、config_version、resource_etag，仅管理员可读配置 |
-| Run、Gate | Run 含 run_id、agent_code、status、mode、source?、input_revision?、context_run_id?、reason?、output?、gate_id?、decision_status?、feedback?。驳回意见只给有权组长。Gate 含 gate_id、gate_kind、run_id、draft_version、decision_status、draft?。教师概要不含可编辑正文 |
+| Run、Gate | Run 含 run_id、agent_code、status、mode、source?、input_revision?、context_run_id?、reason?、output?、gate_id?、decision_status?、feedback?、collaboration?。驳回意见只给有权组长。Gate 含 gate_id、gate_kind、run_id、draft_version、decision_status、draft?。教师概要不含可编辑正文 |
 | Task | id、task_code、title、description、status、assignee_id?、estimated_hours、required_skills[]、dependencies[]、blocked_by[]、deliverable_kind、acceptance、due_at?、ai_assisted、current_submission?、state_version、resource_etag |
 | Submission | submission_id、version_no、task_id、submitted_at、original_name、review_status、review_revision、evidence_items[]、suggestions[]。无实际文件路径 |
 | Event、Stats | Event 含 id、created_at、actor_type、actor_label、action_type、summary、task_id?、关联业务编号。Stats 含 as_of、members[]、team_task_count。每人返回 user_id、task_count、on_time_count、estimated_hours、ai_task_count、ai_ratio?、active_count |
@@ -58,9 +58,9 @@ User 包含 id、username、display_name、role、csrf_token。Course 包含 id�
 | GET、PUT C/ai-policy | 写入只传 access_mode | 200 Policy |
 | GET P/members | 含有效成员，管理视角可查停用行版本 | 200 Member 数组 |
 | PUT、DELETE P/members/{user_id} | 添加普通成员或停用，不允许传项目组长身份 | 201 或 200 Member；停用 204 |
-| POST P/agent-runs | agent_code，按角色附 user_input?、context_run_id?、task_id?。禁止传 mode、source 和角色配置，审查只由提交或教师重试触发，手动督导只限教师 | 202 运行受理标识 |
+| POST P/agent-runs | agent_code，按角色附 user_input?、context_run_id?、task_id? 或规划复核 edited_payload?。禁止传 mode、source 和角色配置，审查只由提交或教师重试触发，手动督导只限教师 | 202 运行受理标识 |
 | GET P/agent-runs/{run_id}，GET 同路径 /events | 无正文 | 200 Run 或 text/event-stream |
-| GET P/gates，POST P/gates/{gate_id}/decision | 决定含 draft_version、decision、feedback?，派发可含 edited_payload | 200 待决 Gate 数组或裁决结果 |
+| GET P/gates，POST P/gates/{gate_id}/decision | 决定含 draft_version、decision、feedback?，派发不得附不同于已复核候选的内容 | 200 待决 Gate 数组或裁决结果 |
 | GET P/tasks | 可按负责人、状态过滤 | 200 Task 数组，包含当前提交与授权历史摘要 |
 | PATCH P/tasks/{task_id}/assignee | assignee_id，仅 TODO 可传空解除，REJECTED 改派须有有效接任者 | 200 Task |
 | POST P/tasks/{task_id}/start | state_version，当前成员认领或本人开始 | 200 Task |
@@ -74,6 +74,24 @@ User 包含 id、username、display_name、role、csrf_token。Course 包含 id�
 | POST /api/webhooks/{provider}/{project_key} | 原请求体与提供方验证信息，限绑定仓库 | 验证后新投递、重复、ping 均可 204，只有新 push 进入统计 |
 
 项目详情目标补充冻结 SRS、已确认契约的只读视图和绑定版本。在需求、规划阶段仅组长另见 `latest_run_id`，按对应角色最大 input_revision 取值，无运行返回 null。重登先取该引用，再并行读取运行与待决列表，无引用只读列表。运行失败仍可从 context_run_id 追溯上一轮，读取逐次鉴权。门禁裁决只用当前待决的编号和版本。
+
+### 协作摘要与人工答复
+
+以下是 U06 的运行查询示例。摘要字段为 state、round、advisor、issues[]，每个争点有 round、summary 和供人定位的 labels[]。待处理时附 question，停止时附 reason。只展示脱敏、经过授权的证据标签。运行本身成功返回问题，未产生 gate_id。
+
+~~~json
+{"run_id":"r42","agent_code":"req_analyst","mode":"fixture","status":"SUCCEEDED","input_revision":4,"source":"FIXTURE","collaboration":{"state":"NEEDS_HUMAN","round":1,"advisor":"arch_planner","issues":[{"round":1,"summary":"并发预约的冲突规则未确定","labels":["需求 F1"]}],"question":"同设备同一时段是否只允许一次预约成功？"}}
+~~~
+
+U06 用新幂等键 POST P/agent-runs。202 返回新运行编号，重放同键得到同一受理结果。
+
+~~~json
+{"agent_code":"req_analyst","context_run_id":"r42","user_input":"只允许一次成功，其余请求提示时段不可用。"}
+~~~
+
+U07 的编辑稿采用 [规划输出结构](./contracts/agent-output.v1.schema.json) 作为 edited_payload，按 [03](./03-contracts.md) 重新发起规划。未复核内容直接确认返回 409 REVIEW_REQUIRED，保留本地编辑。客户端伪造 sender、顾问意见或未知字段返回 422。无权限按对象可见性返回 403 或 404。
+
+查询逐次核权。需求与规划分歧仅本组有效组长可见。辅助仅原请求人按任务和当前策略读取。正式审查只返回获准的提交证据，督导只返回获准的风险摘要。教师门禁概要、项目时间轴和 SSE 不包含内部消息、快照、未发布候选或模型推理。
 
 开发辅助的 `mode` 是环境，`source` 是交付来源。SCAFFOLD_ONLY 的内部模板选择见 [15](./15-agents.md)。成功发布后 GET Run 的输出示例如下。task_code 取自绑定任务，rendered 为白名单模板渲染正文。FULL 使用已校验的任务级参考结构。撤权时 GET、SSE 和重放均不得交付受限内容，进度事件不含正文。
 

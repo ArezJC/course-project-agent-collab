@@ -1,6 +1,6 @@
 # 《基于角色分工的课程项目智能体协作管理系统》系统详细设计说明书
 
-**目标基线：H1.1 首次同仓归档（源于 v1.1）。** 本文描述规划目标，不代表已实现、部署或通过验收。实施证据见 [DEV-010 验收记录](./acceptance.md)；维护顺序见 [变更规则](./change-management.md)。
+**目标基线 H1.1 + [CR-002](./00-decisions.md#cr-002)。** 本文描述规划目标，不代表已实现、部署或通过验收。实施证据见 [DEV-010 验收记录](./acceptance.md)；维护顺序见 [变更规则](./change-management.md)。
 
 [需求编号](./01-srs.md#requirements) · [数据与事务](./04-data-model.md#integrity) · [测试追踪](./05-acceptance.md#traceability)
 
@@ -16,11 +16,17 @@
 
 `ProjectCollabState` 保存 `project_id`、`course_id`、`run_id`、`current_stage`、`input_revision`、`locked_srs_ref`、`config_version`、`output_schema_version`、`validated_output_ref`。持久化可用的最小上下文或快照引用，不保存模型密钥。每个 `run_id`对应一个稳定且不对用户授权的 LangGraph `thread_id`；前端不能指定业务写入的图线程。
 
+**协作切片**。保留主责 agent_code 和原 thread_id，图只增加协作状态、轮次、最新消息序号与候选引用。服务按 [22](./22-collaboration.md) 选择咨询角色，并按 [23](./23-messages.md) 构造内部消息。主责输出仍走原结构。咨询输出不得进入主责写入接口。DEV-020a 的独立样例不执行此切片。
+
+- GET 运行可返回 [14 的协作摘要](./14-api-guide.md)。NEEDS_HUMAN 只返回问题和可见依据。组长用新键向原角色提交 context_run_id 和 user_input，按新输入版本复核，不从客户端接受意见、轮次或参与者列表。
+- 编辑 WBS 用新键 POST P/agent-runs，传 arch_planner、同项目原规划 context_run_id 与完整 edited_payload。核对前序、阶段及冻结版本，重跑规则和复核。提交编辑稿不等于确认派发。裁决时若附带不同的内容，返回 409 REVIEW_REQUIRED。内容一致按规范化业务对象比对，不凭客户端声明的摘要。
+- 开新门禁时核验 AGREED、运行与最终候选同版，裁决时再次核对绑定关系与权限。候选未通过不得开门禁。新运行失败不撤销旧版已获复核的待决。
+
 1. **需求对齐：** `SrsDraft` 输出 `project_summary`、`scope`、`functional_requirements`、`non_functional_constraints`、`acceptance_criteria`、`missing_questions`。若缺关键信息，展示追问，后续用 `context_run_id` 衔接同一项目输入；齐备才形成门禁。需求和验收条目编号稳定，错误引用不允许采纳。
 
 2. **架构与 WBS：** `PlanDraft` 输出 `architecture_contract` 及任务列表。任务包含本项目唯一编号、验收条目编号、类型、依赖、技能标签、2–8 小时预估、拟负责人和截止时间；人员可为空。不接受不存在、跨项目、自依赖或有环的任务引用。每个必须交付的 SRS 条目至少关联一个有验收依据的任务；基础设施任务可另列验收规则。先按技能覆盖匹配，再考虑剩余周工时；工时不足人工确认是否待分配，不自行超配。
 
-3. **挂起和裁决：** 模型输出通过 Schema 与业务校验后，业务库写草案及门禁版本，图在对应节点挂起。审批时服务端校验组长权限、版本、项目阶段和仍待确认状态；可编辑 WBS 的同一结构以便重校验。采纳时在 MySQL 同一事务中完成门禁、冻结或派单、项目阶段、日志和回执。驳回时只关闭旧草案并追加意见，可另发生成请求；不改冻结数据。
+3. **挂起和裁决：** 模型输出通过 Schema、业务校验与适用的交叉复核后，业务库写草案及门禁版本，图在对应节点挂起。审批时服务端校验组长权限、版本、项目阶段和仍待确认状态；WBS 编辑稿先重新复核，裁决只作用于同一已复核内容。采纳时在 MySQL 同一事务中完成门禁、冻结或派单、项目阶段、日志和回执。驳回时只关闭旧草案并追加意见，可另发生成请求；不改冻结数据。
 
 4. **断点与恢复：** 刷新浏览器时直接读取 MySQL 的门禁。图恢复使用原 `thread_id`；业务裁决定稿后保留待同步标记。启动时核对未完运行和标记，若图检查点尚未写入则按可信草案重建或安全结束旧运行，不能重复冻结或派单。故障测试覆盖业务确认已提交但图未恢复、以及草案已存但连接中断两种情况。中断节点不包含不可重复的外部写操作。参见 [LangGraph 中断与恢复](https://docs.langchain.com/oss/python/langgraph/interrupts)。
 
@@ -101,7 +107,7 @@
 
 **5. REST 与 SSE 接口。**
 
-路径表中的 `P` 表示 `/api/projects/{project_id}`。写操作均检查当前作用域，关键写入按 [Write Rules](#write-rules) 约定执行。下面是 H1.1 目标接口，不与 v1.0 的任意状态 PATCH 并存。账号及基础档案管理见 [CR-001](./07-baseline-review.md#cr-001)。
+路径表中的 `P` 表示 `/api/projects/{project_id}`。写操作均检查当前作用域，关键写入按 [Write Rules](#write-rules) 约定执行。下面是 H1.1 + CR-002 目标接口，不与 v1.0 的任意状态 PATCH 并存。账号及基础档案管理见 [CR-001](./07-baseline-review.md#cr-001)。
 
 | 方法与路径 | 输入 / 输出要点 | 使用者 |
 | --- | --- | --- |
@@ -112,7 +118,7 @@
 | GET/POST /api/projects；GET P | 列项目、立项、返回阶段、冻结状态和版本；会话本人为新项目组长。 | 按项目归属；有课程资格的学生可建 |
 | GET P/members；PUT/DELETE P/members/{user_id} | 查看、添加、移除有效项目成员；删除为关系停用。 | 项目或任课教师可读；项目组长维护 |
 | POST P/agent-runs；GET P/agent-runs/{run_id}；GET P/agent-runs/{run_id}/events | 按 [15](./15-agents.md) 受理需求、规划、开发辅助或教师手动督导，不接受直接创建质量审查；输入 `agent_code` 与按角色结构校验的内容；GET 事件流只读。 | 各角色按动作权限 |
-| GET P/gates；POST P/gates/{gate_id}/decision | 查待确认；提交 `draft_version`、`decision`，驳回须说明。仅 WBS 派发可附编辑结果并重校验。 | 项目组长确认；任课教师可看概要 |
+| GET P/gates；POST P/gates/{gate_id}/decision | 查待确认；提交 `draft_version`、`decision`，驳回须说明。WBS 只接受已复核版本，变更先另发规划复核。 | 项目组长确认；任课教师可看概要 |
 | GET P/tasks；PATCH P/tasks/{task_id}/assignee；POST P/tasks/{task_id}/start | 读看板，调整负责人，验证依赖后认领并开始。 | 项目或任课教师可读；组长分配；任务执行者开始 |
 | POST P/tasks/{task_id}/submissions；GET P/submissions/{submission_id}/file | multipart 上传并返回 `202` 和提交 ID；受权请求原始版本文件。 | 负责人提交；本项目或任课教师按权限查看 |
 | POST P/submissions/{submission_id}/review | 在待审且不确定时重试或写人工结论及理由。 | 任课教师 |

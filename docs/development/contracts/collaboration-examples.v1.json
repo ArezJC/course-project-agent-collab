@@ -1,0 +1,336 @@
+{
+  "valid": [
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 1,
+      "round": 1,
+      "kind": "REQUEST",
+      "reply_to": null,
+      "sender": "req_analyst",
+      "recipient": "arch_planner",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "focus": "并发预约的成功次数是否可验证？",
+        "refs": [
+          "E1",
+          "E2"
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 2,
+      "round": 1,
+      "kind": "OPINION",
+      "reply_to": 1,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "verdict": "REVISE",
+        "reason": "E1 要求只能成功一次，E2 只覆盖普通预约。",
+        "refs": [
+          "E1",
+          "E2"
+        ],
+        "change": "补充并发提交时仅一次成功的验收项。"
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 3,
+      "round": 2,
+      "kind": "REQUEST",
+      "reply_to": null,
+      "sender": "req_analyst",
+      "recipient": "arch_planner",
+      "snapshot_id": "s2",
+      "candidate_id": "c2",
+      "body": {
+        "focus": "修订的 E3 是否覆盖 E1？",
+        "refs": [
+          "E1",
+          "E3"
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 4,
+      "round": 2,
+      "kind": "OPINION",
+      "reply_to": 3,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s2",
+      "candidate_id": "c2",
+      "body": {
+        "verdict": "AGREE",
+        "reason": "E3 已验证同设备同时段并发请求仅一次成功。",
+        "refs": [
+          "E1",
+          "E3"
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "version": 2,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 1,
+      "round": 1,
+      "kind": "REQUEST",
+      "reply_to": null,
+      "sender": "req_analyst",
+      "recipient": "arch_planner",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "focus": "并发预约的成功次数是否可验证？",
+        "refs": [
+          "E1",
+          "E2"
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 1,
+      "round": 3,
+      "kind": "REQUEST",
+      "reply_to": null,
+      "sender": "req_analyst",
+      "recipient": "arch_planner",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "focus": "并发预约的成功次数是否可验证？",
+        "refs": [
+          "E1",
+          "E2"
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 2,
+      "round": 1,
+      "kind": "OPINION",
+      "reply_to": 1,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "verdict": "REVISE",
+        "reason": "E1 要求只能成功一次，E2 只覆盖普通预约。",
+        "refs": [
+          "E1",
+          "E2"
+        ],
+        "change": "补充并发提交时仅一次成功的验收项。",
+        "tool": "approve"
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 2,
+      "round": 1,
+      "kind": "OPINION",
+      "reply_to": 1,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "verdict": "REVISE",
+        "reason": "E1 要求只能成功一次，E2 只覆盖普通预约。",
+        "refs": [],
+        "change": "补充并发提交时仅一次成功的验收项。"
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 2,
+      "round": 1,
+      "kind": "OPINION",
+      "reply_to": 1,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "verdict": "ESCALATE",
+        "reason": "缺少约束",
+        "refs": [
+          "E2"
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 4,
+      "round": 2,
+      "kind": "OPINION",
+      "reply_to": 3,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s2",
+      "candidate_id": "c2",
+      "body": {
+        "verdict": "PASS",
+        "reason": "E3 已验证同设备同时段并发请求仅一次成功。",
+        "refs": [
+          "E1",
+          "E3"
+        ]
+      }
+    }
+  ],
+  "semantic_invalid": [
+    {
+      "version": 1,
+      "project_id": 42,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 2,
+      "round": 1,
+      "kind": "OPINION",
+      "reply_to": 1,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "verdict": "REVISE",
+        "reason": "E1 要求只能成功一次，E2 只覆盖普通预约。",
+        "refs": [
+          "E1",
+          "E2"
+        ],
+        "change": "补充并发提交时仅一次成功的验收项。"
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 2,
+      "round": 1,
+      "kind": "OPINION",
+      "reply_to": 1,
+      "sender": "arch_planner",
+      "recipient": "arch_planner",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "verdict": "REVISE",
+        "reason": "E1 要求只能成功一次，E2 只覆盖普通预约。",
+        "refs": [
+          "E1",
+          "E2"
+        ],
+        "change": "补充并发提交时仅一次成功的验收项。"
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 4,
+      "round": 2,
+      "kind": "OPINION",
+      "reply_to": 1,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s2",
+      "candidate_id": "c2",
+      "body": {
+        "verdict": "AGREE",
+        "reason": "E3 已验证同设备同时段并发请求仅一次成功。",
+        "refs": [
+          "E1",
+          "E3"
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 4,
+      "round": 2,
+      "kind": "OPINION",
+      "reply_to": 3,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s2",
+      "candidate_id": "c1",
+      "body": {
+        "verdict": "AGREE",
+        "reason": "E3 已验证同设备同时段并发请求仅一次成功。",
+        "refs": [
+          "E1",
+          "E3"
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "project_id": 41,
+      "run_id": "r41",
+      "input_revision": 3,
+      "seq": 2,
+      "round": 1,
+      "kind": "OPINION",
+      "reply_to": 1,
+      "sender": "arch_planner",
+      "recipient": "req_analyst",
+      "snapshot_id": "s1",
+      "candidate_id": "c1",
+      "body": {
+        "verdict": "REVISE",
+        "reason": "E1 要求只能成功一次，E2 只覆盖普通预约。",
+        "refs": [
+          "X9"
+        ],
+        "change": "补充并发提交时仅一次成功的验收项。"
+      }
+    }
+  ]
+}

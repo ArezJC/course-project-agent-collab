@@ -1,6 +1,6 @@
 # 13 MySQL 物理设计与迁移顺序
 
-由数据与后端负责人维护。[04](./04-data-model.md) 定义业务语义。以下为 H1.1 目标字段方案，不能直接作为 DDL 执行。已存在的字段以 [schema_v1.py](../../backend/app/schema_v1.py) 为准。未提供的列、索引与约束需要后续新迁移和评审。
+由数据与后端负责人维护。[04](./04-data-model.md) 定义业务语义。以下为 H1.1 + CR-002 目标字段方案，不能直接作为 DDL 执行。已存在的字段以 [schema_v1.py](../../backend/app/schema_v1.py) 为准。未提供的列、索引与约束需要后续新迁移和评审。
 
 ## 1. 主体关系
 
@@ -76,7 +76,7 @@ agent_runs
   run_id V64 PK, project_id B, agent_code V40, requested_by B?, context_run_id V64?
   task_id B?, submission_id V64?, mode E(fixture,live), input_revision I?
   config_version I, output_schema_version V32, policy_version I?, status V32
-  input_snapshot_json J, result_json J?, attempts_json J?, checkpoint_sync_state V16
+  input_snapshot_json J, result_json J?, collaboration_json J?, attempts_json J?, checkpoint_sync_state V16
   checkpoint_revision I=0
   created_at T, updated_at T
 workflow_gates
@@ -88,6 +88,7 @@ workflow_gates
 - 配置编码限定 [15](./15-agents.md) 的五项，课程策略只允许 dev_assistant，唯一键 (course_id,agent_code)。运行和策略引用稳定编码。配置初始化可无更新人，之后记录管理员；策略更新人必须是任课教师。未写策略时返回虚拟版本 0、OFF。
 - 运行唯一键 (project_id,run_id)、(project_id,agent_code,input_revision)，索引 (project_id,status,updated_at)。前序运行必须同项目同角色。需求和规划输入版本必填，在项目锁内按角色取当前最大值加一，运行历史不可物理删除。定时督导可无 requested_by，快照注明触发来源。输入快照保存适用配置版本、内部配置快照、适用的冻结版本、审查轮次、检查编号映射、必要上下文引用和输入摘要，禁止保存密钥。图线程可由稳定运行 ID 派生。
 - `attempts_json` 仅真实外呼使用。按 [15](./15-agents.md) 在运行行锁内追加尝试并条件结算，序号不可复用。`result_json` 存输出来源和授权交付快照，API 不返回内部尝试记录。检查点版本从 0 递增，按运行和版本条件确认。
+- collaboration_json 为 [24](./24-context.md) 的受限版本化对象。新运行首次写入时建立协作配置与截止时刻，消息按 [23](./23-messages.md) 序号追加。按主键读取，无需对 JSON 全文检索。保护历史空值，禁止回填虚假同意。
 - 门禁引用 (project_id,run_id)。唯一键 (run_id,gate_kind)、(project_id,gate_kind,draft_version)、(project_id,gate_kind,pending_slot)，待决槽为 1，其余 NULL。待决时无决定人和时间，人工操作必须两者齐备。系统取代时记录时间和来源。驳回意见与系统取代原因不得混计。
 
 ### 任务、交付、审计与回执
@@ -128,6 +129,7 @@ repo_push_events
 | --- | --- | --- |
 | 初始 | 核对 0001 的 8 张表、字符集、版本号、虚构项目与组长计数 | 存在缺表、半次 DDL 或来源不明数据时先核对，不盖章跳版本 |
 | 需求 | 加配置、运行、门禁、冻结正文及必要审计扩展。任务与提交未存在时推迟外键 | 既有锁定时间无正文则需真实来源补齐，禁止虚构。历史 PROJECT_CREATED 须原样可查 |
+| P0 协作 | 在已有运行记录增加可空 collaboration_json，旧单角色样例与协作验收库分离 | 恢复时验证消息与候选绑定。存在协作历史不得直接删除字段或用旧程序继续裁决 |
 | 团队与规划 | 加画像与关系版本、任务、成员约束、分配索引 | 既有成员和工时异常先处理，不能从接过任务反推资格 |
 | 治理和交付 | 策略、提交、审查轮次及复合引用，最后加当前提交外键 | 验证跨组关联失败、同任务新旧版本可查、无孤立文件 |
 | 仓库与督导 | 仓库身份、绑定版本、推送去重和风险查询索引 | 绑定变化不可让旧投递计入新绑定 |
