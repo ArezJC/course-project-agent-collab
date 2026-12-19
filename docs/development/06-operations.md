@@ -6,7 +6,7 @@
 
 ## Deployment
 
-DEV-010 实际开发启动、配置变量、合成种子与隔离验证，只按[本地开发手册](./local-development.md)执行。当前应用不开放 API 文档端点，未生成 npm 锁；不把目标部署步骤当成已上线。后续正式部署需单独验证 HTTPS、迁移、持久卷与回退恢复，按 [NFR](./01-srs.md#nfr) 与 [验收矩阵](./05-acceptance.md#traceability) 取证。
+DEV-010 的启动、配置变量、合成种子与隔离验证见[本地开发手册](./local-development.md)。当前应用不开放 API 文档端点，前端构建按锁文件执行 `npm ci`。后续正式部署需单独验证 HTTPS、迁移、持久卷与回退恢复，按 [NFR](./01-srs.md#nfr) 与 [验收矩阵](./05-acceptance.md#traceability) 取证。
 
 ## 4. 分角色操作（目标系统，不是当前 DEV-010 操作能力）
 

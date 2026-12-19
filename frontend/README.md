@@ -4,12 +4,12 @@ The course workspace uses the real same-origin backend API. It contains login, l
 
 ## Local development
 
-Use Node.js 24 and an isolated FastAPI backend with synthetic accounts. If a lock file has not yet been generated, run `npm install --no-audit --no-fund`; keep the generated `package-lock.json` in the final reviewed repository change, and use `npm ci` on subsequent clean installs. The manifest pins top-level versions. Reproducibility of transitive versions is pending the generated lock.
+Use Node.js 24 and an isolated FastAPI backend with synthetic accounts. Use `npm ci` with the checked-in lockfile just as the web image does. For intentional dependency changes, update the manifest and regenerate the lock with `npm install --package-lock-only --omit-lockfile-registry-resolved --no-audit --no-fund`. This keeps package versions and integrity hashes without hardcoding a developer's registry.
 
 An unresolved creation attempt retains its key for the same normalized draft during this page session, even after successfully creating a different draft. Only a confirmed success removes that draft's key. Refresh, sign-out and session expiration clear all keys. If an earlier result is unclear after reload, check the project list before creating again.
 
     cd frontend
-    npm install --no-audit --no-fund
+    npm ci --no-audit --no-fund
     npm run test
     npm run build
     npm run dev

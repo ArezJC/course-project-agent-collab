@@ -52,6 +52,6 @@ node scripts/dev.mjs smoke
 
 先用 `node --test scripts/tests/dev-config.test.mjs` 运行本地配置和 HTTP 传输回归。记录操作系统、Docker/Compose/Node 版本、Git 提交、覆盖点及实际结果。两套工作树同时运行时检查端口、`Origin`、卷与演示数据互不干扰；在同一浏览器分别登录，注销一套不影响另一套；停止一套，另一套仍可访问。模拟或静态检查不计为真实 Compose、数据库或浏览器验证。
 
-前端和后端仅固定部分直接依赖，未提交前端 `package-lock.json` 或 Python 全传递依赖的哈希锁。当前镜像系列标签也不是不可变摘要。首次依赖解析可能不同；如需冻结依赖，单独提交并记录真实环境构建验证。本变更不替代锁文件，也不冒称已跨平台运行。
+前端在 [frontend](../../frontend/README.md) 目录使用 `npm ci --no-audit --no-fund`，与镜像构建共用 `package-lock.json`。Python 尚未提交全传递依赖的哈希锁，镜像系列标签也未固定摘要。后续冻结依赖时单独提交并记录真实环境构建验证。Windows 本地构建不能证明 Linux 镜像已构建成功。
 
 参考：[Git worktree](https://git-scm.com/docs/git-worktree) · [Compose 项目名称](https://docs.docker.com/compose/how-tos/project-name/) · [Docker 端口发布](https://docs.docker.com/engine/network/port-publishing/)。
