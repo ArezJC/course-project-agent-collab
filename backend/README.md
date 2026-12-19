@@ -1,6 +1,6 @@
 # DEV-010 后端
 
-需要 Python 3.12、MySQL 8.4，以及已单独创建的 utf8mb4 数据库。仅实现身份、可见课程与项目、立项、项目角色、初始审计与幂等。**未在 Python/MySQL 运行环境执行**；依赖文件固定直接依赖，尚未生成可重现的传递依赖哈希锁。当前不面向公网部署。
+需要 Python 3.12、MySQL 8.4，以及已单独创建的 utf8mb4 数据库。仅实现身份、可见课程与项目、立项、项目角色、初始审计与幂等。配置测试、离线迁移与真实数据库验证分别见[验收记录](../docs/development/acceptance.md)。依赖文件固定直接依赖，尚未生成可重现的传递依赖哈希锁。当前不面向公网部署。
 
 ## 安装与启动
 
@@ -8,7 +8,7 @@
 
 1. Python 虚拟环境执行 `python -m pip install -r requirements.txt`。
 2. 设置 `DATABASE_URL=mysql+pymysql://USER:ENCODED_PASSWORD@HOST:3306/course_project_demo?charset=utf8mb4`；设置 `APP_ORIGIN=http://127.0.0.1:8080`、`APP_ENV=local_demo`、`APP_SESSION_SECRET` 为至少 32 字节随机量。数据库名字须以 _demo 结尾。
-3. `python -m alembic upgrade head`。MySQL DDL 不保证整个版本原子提交；迁移失败时核查已创建对象与错误，不盲目重跑或删除非演示数据。
+3. 先用 `python -m alembic upgrade head --sql` 预览初始建表语句。核对连接目标和权限后，在独立空演示库执行 `python -m alembic upgrade head`。应用与迁移均按 `APP_ENV` 校验库名后缀，未指定时按生产环境检查。库名只能放在 URL 路径，不能用查询参数 `db` 或 `database` 覆写。后缀不证明数据库归属。MySQL DDL 不保证整个版本原子提交，迁移失败时核查已创建对象与错误，不盲目重跑或删除非演示数据。
 4. 设 `DEMO_PASSWORD`（12–512 字符），运行 `python -m app.seed_demo`，只允许独立空演示库。无需也没有 HTTP 演示切换口；用样例账号正常登录：demo_admin、demo_teacher、demo_teacher_b、demo_leader、demo_member、demo_outside。
 5. `python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000`。通过同源代理接入（本例浏览器入口 8080）。生产模式要求 HTTPS 源与安全 Cookie，拒绝 _demo/_test 数据库，禁止种入演示数据；公网发布前需补充入口 TLS、请求体限制、登录节流、会话周期清理、凭据首建和安全复审。
 
@@ -16,7 +16,9 @@
 
 ## 验收证据
 
-通过 `python -m pip install -r requirements-test.txt` 安装测试依赖，创建独立、空、名称以 _test 收尾的 MySQL 数据库并迁移；以 APP_ENV=test、该库的 DATABASE_URL、测试 APP_SESSION_SECRET 与 APP_ORIGIN（例如 http://127.0.0.1:8080）运行 `python -m pytest -q`。测试写入专用库，重复执行前另建空库；不会执行 drop 或清库。可将测试 APP_ORIGIN 配为 https://127.0.0.1:8080 单独检查安全 Cookie；TestClient 不等于浏览器端到端验收。
+通过 `python -m pip install -r requirements-test.txt` 安装测试依赖。无数据库时运行 `python -m pytest -q tests/test_config.py tests/test_migration.py`，只检查配置与离线 SQL 生成。
+
+集成测试需要独立、空、名称以 `_test` 收尾的 MySQL 数据库。**迁移前**设置 `APP_ENV=test`、该库的 `DATABASE_URL`、测试 `APP_SESSION_SECRET` 与 `APP_ORIGIN`（例如 `http://127.0.0.1:8080`），再执行 `python -m alembic upgrade head` 和 `python -m pytest -q -rs`。测试自行写入虚构数据，勿先运行演示种子，重复执行前另建空库。可将测试 APP_ORIGIN 配为 https://127.0.0.1:8080 单独检查安全 Cookie。TestClient 不等于浏览器端到端验收。
 
 - TC-01 子集：登录/注销、Cookie/CSRF、未注册演示路由、角色不由请求体决定、跨课和同课他组、组内身份、教师/管理员边界。
 - TC-12.A：有资格学生立项成为组长，提示无效资格；未覆盖 TC-12.B 及仓库回调。

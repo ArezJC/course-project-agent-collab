@@ -15,10 +15,26 @@ def _effective_port(origin: SplitResult) -> int:
     return port if port is not None else (443 if origin.scheme == "https" else 80)
 
 
-def database_url() -> URL:
+def app_environment() -> str:
+    mode = os.environ.get("APP_ENV", "production")
+    if mode not in {"production", "local_demo", "test"}:
+        raise ValueError("unsupported APP_ENV")
+    return mode
+
+
+def database_url(mode: str) -> URL:
+    # API 和 Alembic 共用同一隔离规则，迁移无需加载会话密钥。
     value = make_url(os.environ["DATABASE_URL"])
     if value.drivername != "mysql+pymysql" or not value.database:
         raise ValueError("DATABASE_URL must be a named mysql+pymysql database")
+    if "db" in value.query or "database" in value.query:
+        raise ValueError("DATABASE_URL must specify the database only in the path")
+    if mode == "production" and value.database.lower().endswith(("_demo", "_test")):
+        raise ValueError("production cannot use a demo or test database")
+    if mode == "local_demo" and not value.database.endswith("_demo"):
+        raise ValueError("local_demo requires a dedicated database ending in _demo")
+    if mode == "test" and not value.database.endswith("_test"):
+        raise ValueError("test requires a dedicated database ending in _test")
     return value
 
 
@@ -43,9 +59,7 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        mode = os.environ.get("APP_ENV", "production")
-        if mode not in {"production", "local_demo", "test"}:
-            raise ValueError("unsupported APP_ENV")
+        mode = app_environment()
         origin = os.environ["APP_ORIGIN"]
         parsed = urlsplit(origin)
         if (parsed.scheme not in {"http", "https"} or not parsed.hostname
@@ -64,11 +78,4 @@ class Settings:
         ttl = int(os.environ.get("APP_SESSION_TTL_SECONDS", "21600"))
         if not 300 <= ttl <= 86400:
             raise ValueError("session lifetime must be 300..86400 seconds")
-        database = database_url()
-        if mode == "production" and database.database.lower().endswith(("_demo", "_test")):
-            raise ValueError("production cannot use a demo or test database")
-        if mode == "local_demo" and not database.database.endswith("_demo"):
-            raise ValueError("local_demo requires a dedicated database ending in _demo")
-        if mode == "test" and not database.database.endswith("_test"):
-            raise ValueError("test requires a dedicated database ending in _test")
-        return cls(database, origin, mode, secret, ttl)
+        return cls(database_url(mode), origin, mode, secret, ttl)
