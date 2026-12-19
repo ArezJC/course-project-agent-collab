@@ -32,6 +32,7 @@ node scripts/dev.mjs smoke
 
 [同仓需求、设计、验收和运维基线](./docs/development/README.md)按 Docs-as-Code 维护。
 
+- [首版复核：原稿差异、待决项与开发顺序](./docs/development/07-baseline-review.md)
 - [DEV-010 架构与接口](./docs/development/architecture.md)
 - [验收与未验证项](./docs/development/acceptance.md)
 - [需求变更与合并规则](./docs/development/change-management.md)
