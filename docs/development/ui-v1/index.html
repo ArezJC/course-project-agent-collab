@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>课研协作 · UI v1.0 高保真图册</title>
+<style>
+* { box-sizing: border-box }
+body {
+  --bg:#e9eef6; --surface:white; --text:#17263b; --line:#c7d0df; --accent:#1d4ed8; --on:white; --hint:#44546a;
+  margin:0; height:100dvh; display:flex; flex-direction:column;
+  color:var(--text); background:var(--bg); font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;
+}
+body.dark {
+  color-scheme:dark; --bg:#101215; --surface:#191d23; --text:#f3f5f8; --line:#495462;
+  --accent:#77edc3; --on:#092a25; --hint:#c9d1db;
+}
+header,footer,nav,section { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+header,footer { justify-content:space-between; padding:10px 22px }
+header { background:var(--surface); border-bottom:1px solid var(--line) }
+strong { font-size:17px }
+button,select {
+  font:inherit; color:inherit; background:var(--surface); border:1px solid var(--line);
+  padding:7px 12px; border-radius:8px; cursor:pointer; min-height:38px; max-width:100%;
+}
+button:hover,select:hover { border-color:var(--accent) }
+button[aria-pressed=true] { border-color:var(--accent); background:var(--accent); color:var(--on) }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+main { display:flex; min-height:0; flex:1; overflow:auto; padding:12px 16px 0 }
+img { margin:auto; max-width:100%; max-height:100%; cursor:zoom-in; box-shadow:0 2px 12px #17263b18 }
+main.large img { max-width:none; max-height:none; flex:none; cursor:zoom-out }
+footer { color:var(--hint); font-size:13px }
+output { font-weight:600; color:var(--text) }
+@media(max-width:1000px) {
+  header,footer { justify-content:center; padding:8px }
+  strong { width:100%; text-align:center }
+  nav,section { justify-content:center; max-width:100% }
+  button,select { padding:6px 8px; min-height:44px }
+  main { padding:4px }
+}
+@media(max-width:480px){select{order:-1;width:100%}footer{text-align:center} }
+</style>
+</head>
+<body>
+<header>
+  <strong>课研协作 · UI v1.0</strong>
+  <nav aria-label="浏览页面">
+    <button id="prev">上一张</button>
+    <select id="pages" aria-label="选择页面">
+      <option value="u01" data-caption="登录前 · 账号密码登录">U01　登录与恢复</option>
+      <option value="u02" data-caption="学生 · 跨项目身份切换">U02　课程与项目大厅</option>
+      <option value="u03" data-caption="有立项资格的学生 · 填写立项信息">U03　创建项目</option>
+      <option value="u04" data-caption="组长 · 查看规划待决">U04　项目概览</option>
+      <option value="u05" data-caption="组长 · 团队名单与本人容量">U05　团队与画像</option>
+      <option value="u06" data-caption="组长 · 核对需求 V3 的 A1 修订">U06　需求对齐与版本</option>
+      <option value="u07" data-caption="组长 · 核对依赖图与派发清单">U07　规划与派发</option>
+      <option value="u08" data-caption="组员 · T02 等待 T01 完成">U08　看板与任务详情</option>
+      <option value="u09" data-caption="教师 · 证据不足时复核第 2 版提交">U09　交付与证据</option>
+      <option value="u10" data-caption="教师 · 核对覆盖与结题评价">U10　项目验收</option>
+      <option value="u11" data-caption="教师 · 核对名单与辅助策略">U11　课程治理</option>
+      <option value="u12" data-caption="教师 · 查看风险与成员统计">U12　时间轴、统计和督导</option>
+      <option value="u13" data-caption="平台管理员 · 复核角色配置">U13　角色配置</option>
+      <option value="u13-usage" data-caption="平台管理员 · 查看按日汇总与待核账">U13　模型用量</option>
+      <option value="u14" data-caption="组长 · 检查绑定与重复投递">U14　仓库绑定</option>
+    </select>
+    <button id="next">下一张</button>
+  </nav>
+  <section aria-label="查看选项">
+    <button id="light" aria-pressed="true">浅色</button>
+    <button id="dark" aria-pressed="false">深色</button>
+    <button id="size">原尺寸</button>
+  </section>
+</header>
+<main tabindex="0" aria-label="效果图，可滚动查看原图">
+  <img id="shot" src="u01-light.png" alt="登录与恢复 · 浅色">
+</main>
+<footer>
+  <output aria-live="polite"></output>
+  <span>左右键翻页 · 上下键切换主题 · 点击图片缩放 · 图中业务控件为静态示意</span>
+</footer>
+<script>
+const pages = document.querySelector('#pages')
+const shot = document.querySelector('#shot')
+const stage = document.querySelector('main')
+const size = document.querySelector('#size')
+const light = document.querySelector('#light')
+const dark = document.querySelector('#dark')
+const statusLine = document.querySelector('output')
+function show(isDark = document.body.classList.contains('dark')) {
+  document.body.classList.toggle('dark', isDark)
+  light.setAttribute('aria-pressed', String(!isDark))
+  dark.setAttribute('aria-pressed', String(isDark))
+  const option = pages.selectedOptions[0]
+  shot.alt = option.text + (isDark ? ' 深色 ' : ' 浅色 ') + option.dataset.caption
+  shot.src = option.value + (isDark ? '-dark.png' : '-light.png')
+  statusLine.textContent = (pages.selectedIndex + 1) + ' / ' + pages.length + '　' + option.dataset.caption
+}
+function move(step) {
+  pages.selectedIndex = (pages.selectedIndex + step + pages.length) % pages.length
+  stage.scrollTo(0, 0)
+  show()
+}
+shot.onerror = () => { statusLine.textContent = '未找到图片。请将图册和 PNG 文件放在同一目录。' }
+document.querySelector('#prev').onclick = () => move(-1)
+document.querySelector('#next').onclick = () => move(1)
+pages.onchange = () => move(0)
+light.onclick = () => show(false)
+dark.onclick = () => show(true)
+size.onclick = () => { size.textContent = stage.classList.toggle('large') ? '适应窗口' : '原尺寸' }
+shot.onclick = () => size.click()
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.target === pages) return
+  if (stage.classList.contains('large') && event.target === stage) return
+  if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return
+  event.preventDefault()
+  if (event.key === 'ArrowLeft') move(-1)
+  if (event.key === 'ArrowRight') move(1)
+  if (event.key === 'ArrowUp') show(false)
+  if (event.key === 'ArrowDown') show(true)
+})
+show()
+</script>
+</body>
+</html>

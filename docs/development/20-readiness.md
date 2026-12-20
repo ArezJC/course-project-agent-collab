@@ -23,7 +23,7 @@
 
 | 交付项 | 核对位置 | 交接时检查 |
 | --- | --- | --- |
-| 页面、导航和原型 | [08](./08-ui-style.md)、[17](./17-pages.md)、[静态原型](./prototype.html) | 14 个页面入口、5 个关键时点、权限与异常反馈。原型只展示交互意图 |
+| 页面、导航和原型 | [08 UI v1.0](./08-ui-style.md)、[17](./17-pages.md)、[图册](./ui-v1/README.md)、[早期原型](./prototype.html) | 14 页及 U13 用量页签共 30 张明暗稿。早期原型供走查 5 个时点。产品验收另按 [05](./05-acceptance.md#ui-verification) 取证 |
 | LangGraph 与检查点 | [15](./15-agents.md) | 先保存业务结果，后同步图。覆盖中断、重复恢复、迟到与撤权 |
 | 提示词与输出 | [模板](./15-agents.md)、[Schema](./contracts/agent-output.v1.schema.json)、[样例](./contracts/agent-examples.v1.json) | 按角色验证结构，再核对证据、版本与权限 |
 | 交付物审查 | [18](./18-algorithms.md) | 区分接收拒绝、硬性不合格、证据不足与解析异常 |
