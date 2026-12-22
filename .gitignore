@@ -1,0 +1,14 @@
+# Local credentials and generated outputs
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+.uvicorn/
+coverage/
+
+/docs/teacher-reference/
