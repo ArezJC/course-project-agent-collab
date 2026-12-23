@@ -1,0 +1,19 @@
+[project]
+name = "course-collab"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115.12,<1",
+  "uvicorn>=0.34.2,<1",
+  "sqlalchemy>=2.0.41,<2.1",
+  "pymysql[rsa]>=1.1.1,<2",
+  "alembic>=1.16.1,<2",
+  "pydantic>=2.11.5,<3",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.3.5,<10", "httpx>=0.28.1,<0.29"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
