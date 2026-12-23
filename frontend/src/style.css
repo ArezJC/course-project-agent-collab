@@ -1,0 +1,200 @@
+:root {
+  --bg:#f5f7fa; --surface:#fff; --soft:#f8fafc; --nav:#f0f5ff; --selected:#dbeafe;
+  --ink:#17263b; --muted:#53647a; --line:#d8e1eb; --control:#64748b;
+  --brand:#1d4ed8; --hover:#1e40af; --on:#fff; --danger:#991b1b;
+  --art:url("../../docs/development/ui-v1/u01-light.png");
+  --side:224px;
+  font:16px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;
+  color:var(--ink);background:var(--bg);
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --bg:#101215; --surface:#191d23; --soft:#242930; --nav:#14181d; --selected:#153d35;
+  --ink:#f3f5f8; --muted:#aab6c5; --line:#353d48; --control:#8997aa;
+  --brand:#77edc3; --hover:#98f6d6; --on:#092a25; --danger:#ffd1cd;
+  --art:url("../../docs/development/ui-v1/u01-dark.png");
+}
+* {box-sizing:border-box}
+h1,h2,h3,p,ol {margin:0}
+h1 {font-size:30px;line-height:1.35;letter-spacing:-.02em}
+h2 {font-size:21px}
+h3 {font-size:17px}
+h1,h2,h3,b,p,.event,.person {overflow-wrap:anywhere}
+h2,h3,button,.brand,.field,.title,.heading,.course,.person,.profile,header,nav,.actions {
+  display:flex;align-items:center;gap:12px
+}
+svg {width:20px;height:20px;flex:none}
+button,input,textarea,select {font:inherit;color:inherit}
+button {border:none;cursor:pointer;background:none;padding:8px;border-radius:8px;justify-content:center}
+button:hover {color:var(--brand);background:var(--nav)}
+button:disabled {cursor:not-allowed}
+input,textarea,select,.field {
+  background:var(--surface);border:1px solid var(--control);border-radius:8px;
+  padding:10px 14px;width:100%;max-width:100%;min-width:0
+}
+select {cursor:pointer;width:auto;padding:6px 10px}
+textarea {resize:vertical}
+label {display:block;font-weight:600;margin:24px 0 9px}
+:focus-visible,.field:focus-within {outline:2px solid var(--brand);outline-offset:2px}
+.el-button {
+  --el-button-text-color:var(--ink); --el-button-bg-color:var(--surface); --el-button-border-color:var(--control);
+  --el-button-hover-bg-color:var(--selected); --el-button-hover-text-color:var(--brand);
+  --el-button-hover-border-color:var(--brand);
+  height:42px; padding:0 20px;font-size:16px;border-radius:8px;gap:0
+}
+.el-button--primary {
+  --el-button-text-color:var(--on);--el-button-bg-color:var(--brand);--el-button-border-color:var(--brand);
+  --el-button-hover-bg-color:var(--hover);--el-button-hover-text-color:var(--on);
+  --el-button-active-bg-color:var(--hover);--el-button-active-text-color:var(--on);
+  --el-button-disabled-bg-color:var(--line);--el-button-disabled-border-color:var(--line);
+  --el-button-disabled-text-color:var(--muted);
+}
+.el-button svg {width:18px;height:18px}
+[role=alert] {color:var(--danger);margin:12px 0}
+.skip {position:fixed;top:-80px;z-index:8;padding:12px;background:var(--surface);color:var(--brand)}
+.skip:focus {top:0}
+.brand {font-size:24px;font-weight:750;letter-spacing:-.02em}
+.brand i {position:relative;width:40px;height:40px;display:block;flex:none}
+.brand i::before,.brand i::after {
+  content:"";position:absolute;inset:8px 17px 8px 1px;transform:skewY(-21deg);
+  background:linear-gradient(135deg,var(--brand),#5498fa)
+}
+.brand i::after {inset:12px 2px 4px 15px;background:linear-gradient(135deg,#8cc8ff,var(--brand))}
+[data-theme=dark] .brand i::before,[data-theme=dark] .brand i::after {background:linear-gradient(135deg,#16ae88,#98f6d6)}
+header {
+  position:fixed;inset:0 0 auto var(--side);z-index:3;background:var(--surface);
+  height:56px;justify-content:flex-end;padding:0 24px;border-bottom:1px solid var(--line);font-size:14px
+}
+header.floating {position:absolute;left:auto;top:8px;border:none;background:transparent}
+header select,.square {border:1px solid var(--line);background:var(--surface);height:36px}
+nav {margin-right:auto;gap:6px}
+nav>svg {width:14px;color:var(--muted)}
+nav button {padding-left:0}
+.mobile {display:none}
+.welcome {min-height:100dvh;display:grid;grid-template-columns:55.5% 1fr;background:var(--surface)}
+.intro {position:relative;background:#edf5ff;overflow:hidden;display:flex;align-items:center;padding:0 7% 22vh}
+[data-theme=dark] .intro {background:#0d1015}
+.intro .brand {position:absolute;top:24px;left:32px}
+.slogan {position:relative;z-index:1;font-family:"STZhongsong","SimSun",serif}
+.slogan h1 {font-size:clamp(28px,4.05vw,76px);line-height:1.25;letter-spacing:.02em}
+.slogan p {font-size:clamp(20px,2.15vw,36px);margin-top:14px;letter-spacing:.14em}
+:lang(en) .slogan p {letter-spacing:0}
+/* 仅显示图册中登录页左下角的校园线稿，表单和文字均为实际组件。 */
+.campus {
+  aspect-ratio:1.99;background:var(--art) left bottom / 181% auto no-repeat;
+  mask-image:linear-gradient(transparent,#000 14%);pointer-events:none
+}
+.intro .campus {position:absolute;bottom:0;left:0;width:100%;max-height:52vh}
+.signin {display:grid;place-items:center;padding:80px 12% 48px}
+.signin form {width:100%;max-width:500px;min-width:0}
+.signin h2 {font-size:clamp(32px,3.5vw,52px);margin-bottom:30px}
+.field {padding:0 14px;color:var(--muted);gap:0}
+.field input {height:52px;border:0;outline:0;color:var(--ink);padding:0 18px}
+.field>svg {box-sizing:content-box;padding-right:14px;border-right:1px solid var(--line)}
+.signin .el-button {margin-top:36px;width:100%;height:50px;font-size:19px;font-weight:bold}
+.demo {margin-top:30px;color:var(--muted);font-size:14px}
+.demo div {display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.demo button {padding:6px 10px;color:var(--brand);background:var(--nav);flex:auto}
+.sidebar {
+  width:var(--side);background:var(--nav);position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;
+  border-right:1px solid var(--line);padding:16px 10px;gap:6px
+}
+.sidebar .brand {margin:0 8px 20px}
+.sidebar button {justify-content:flex-start;padding:12px 16px}
+.sidebar button:hover,.active {color:var(--brand);background:var(--selected);font-weight:600}
+.profile {margin-top:auto;border-bottom:1px solid var(--line);padding:14px 10px}
+.profile small,time {display:block;color:var(--muted);font-size:14px}
+.avatar,.tile {display:grid;place-items:center;background:var(--nav);color:var(--brand);border-radius:50%;width:38px;height:38px;flex:none}
+.profile .avatar {background:var(--selected)}
+.workspace {margin-left:var(--side);padding:84px 24px 48px;max-width:1700px;outline:none}
+.title {margin-bottom:26px;gap:16px;flex-wrap:wrap}
+.title .el-button {margin-left:auto}
+.card {
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  padding:24px;min-width:0;margin-bottom:18px
+}
+.course {position:relative;isolation:isolate;overflow:hidden;min-height:110px;gap:20px;flex-wrap:wrap}
+.course>svg {width:40px;height:40px;color:var(--brand)}
+.course h2 {border-left:1px solid var(--line);padding-left:22px;font-size:24px}
+.course .campus {position:absolute;inset:auto 0 0 auto;width:36%;height:100%;background-size:181% 215%;mask-image:linear-gradient(90deg,transparent,#000);opacity:.65;z-index:-1}
+.listing {padding:0}
+.heading {padding:16px 24px}
+.heading span {margin-left:auto;color:var(--muted)}
+.row {
+  display:grid;grid-template-columns:auto minmax(0,1fr) minmax(115px,17%) minmax(130px,22%) auto;
+  padding:18px 24px;border-top:1px solid var(--line);border-radius:0;width:100%;text-align:left;gap:16px
+}
+.row:last-child {border-radius:0 0 12px 12px}
+.row b {font-size:18px}
+.row .tile {width:52px;height:52px;border-radius:10px;background:var(--nav)}
+.tile svg {width:26px;height:26px}
+.tag {width:fit-content;font-size:14px;padding:3px 12px;border-radius:30px;color:var(--hover);background:var(--selected);font-weight:600}
+.empty {padding:48px 20px;color:var(--muted);display:grid;place-items:center}
+.columns {display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,30%,440px);gap:16px;align-items:start}
+.create {display:flex;flex-direction:column;max-width:810px}
+.create label:first-child {margin-top:0}
+.create label:not([for=requirement])::before {content:"* ";color:var(--danger)}
+.create select {padding:10px}
+.create small {color:var(--muted);text-align:right}
+.actions {justify-content:flex-end;margin-top:24px;border-top:1px solid var(--line);padding-top:24px;gap:0}
+.note {background:var(--soft)}
+.note .campus {mask-image:linear-gradient(transparent,#000 18%,#000 80%,transparent);margin-bottom:20px}
+.note p {margin-top:12px}
+.steps {list-style:none;display:flex;justify-content:space-around}
+.steps li {width:20%;text-align:center;font-size:15px;color:var(--muted);position:relative;isolation:isolate}
+.steps strong {margin:0 auto 10px;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:1px solid var(--control);background:var(--surface)}
+.steps li:not(:last-child)::after {content:"";position:absolute;left:50%;width:100%;top:17px;height:1px;background:var(--control);z-index:-1}
+.steps li[aria-current] {color:var(--brand);font-weight:600}
+.steps li[aria-current] strong {background:var(--brand);color:var(--on);border-color:var(--brand)}
+.bodytext {white-space:pre-wrap;margin:20px 0 28px;line-height:1.9}
+.sub {background:var(--soft);border:1px solid var(--line);padding:18px;border-radius:8px}
+.sub span {display:block;margin:6px 0 0 32px;color:var(--muted)}
+.person,.event {margin-top:16px}
+.event {padding-left:14px;border-left:3px solid var(--brand)}
+@media(max-width:1439px){
+  :root {--side:64px}
+  .sidebar {padding:16px 8px}
+  .sidebar span,.profile div {display:none}
+  .sidebar button,.profile {justify-content:center;padding:12px 0}
+  .sidebar .brand {margin:0 auto 18px}
+}
+@media(max-width:1023px){
+  :root {--side:0px}
+  .sidebar,.intro .campus,.slogan,.course .campus {display:none}
+  .mobile {display:flex}
+  .columns,.welcome {display:block}
+  .intro {padding:0;position:static}
+  .intro .brand {top:18px;left:20px;font-size:18px;gap:5px}
+  .signin {padding:120px 24px 36px}
+  .note .campus {display:none}
+  .create {max-width:100%}
+}
+@media(max-width:767px){
+  header {padding:0 12px;gap:6px}
+  header.floating {padding-right:16px}
+  nav {font-size:0;gap:0}
+  nav>svg {display:none}
+  nav button {font-size:14px;line-height:1.2}
+  .workspace {padding:76px 16px 24px}
+  h1 {font-size:24px} h2,.course h2 {font-size:18px}
+  .title {gap:10px;margin-bottom:16px}
+  .title .el-button {margin-left:0}
+  .card:not(.listing),.heading {padding:16px}
+  .course {gap:12px}
+  .course h2 {border:none;padding:0}
+  .course select {width:100%}
+  .row {padding:16px;grid-template-columns:34px minmax(0,1fr) auto 16px;gap:10px}
+  .row .tile {width:34px;height:34px;grid-row:1/3}
+  .row b {font-size:16px;grid-column:2/4}
+  .row>svg {grid-column:4;grid-row:1/3}
+  .row .tag,.row span {font-size:13px}
+  .row .tag {padding:3px 8px}
+  .steps li:not([aria-current]),.steps li::after {display:none}
+  .steps li[aria-current] {width:auto;display:flex;align-items:center;gap:10px}
+  .steps strong {margin:0}
+  .note {order:-1}
+  .columns:has(.create) {display:flex;flex-direction:column;align-items:stretch;gap:0}
+  .intro .brand {font-size:16px;max-width:40%;line-height:1.1}
+  .brand i {transform:scale(.8)}
+  .el-button {padding:0 12px}
+}

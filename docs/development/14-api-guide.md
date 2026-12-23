@@ -33,6 +33,21 @@
 
 下列字段为联调最小集。任务返回 task_id、task_version、status、assignee_id、dependencies、blocking_reasons、checks、contributions 和当前提交引用。提交返回 submission_id、version_no、artifact_id、review_round、review_status 和证据摘要。验收轮次返回 acceptance_round_id、需求及计划版本、集成引用、任务版本、逐项证据和 coverage 的已确认数、总数及缺口。详情只返回授权字段。
 
+## Stage 0
+
+以下是步骤 0 已实现的接口。其余资源按计划接入。所有写请求使用配置的同源 Origin 和 `X-Requested-With: cpac`。登录后写请求再带 `X-CSRF-Token`，值取自当前会话。响应包含 `X-Request-ID` 和 `Cache-Control: no-store`。
+
+| 路径（前缀 /api） | 请求与结果 |
+| --- | --- |
+| GET auth/config | 返回 demo 标志。仅隔离演示环境注册 POST auth/demo/{username}，限有效演示用户 |
+| POST auth/login、GET auth/me | 登录提交 username、password。返回 user（id、username、display_name、role）、csrf_token 和 demo。服务端会话有效期 8 小时，凭据使用 HttpOnly、SameSite=Strict Cookie，标准环境启用 Secure |
+| POST auth/logout | 注销并清除会话 Cookie，成功返回 204 |
+| GET courses、GET projects | 均返回授权范围内的数组。课程包含 id、name、term、can_create。项目可用 course_id 筛选，返回 id、course_id、title、project_role、stage、stage_version |
+| GET projects/{id}、GET projects/{id}/members | 详情增加 initial_requirement、members、activity、actions 和 requirement_version。当前只读成员，正式需求引用为空。不可见返回 404 |
+| POST projects | 必填 course_id、title，initial_requirement 默认空。标题去首尾空白后 1～160 字符，需求最多 12000 字符。拒绝身份字段。成功 201，仅返回 id，随后读取详情 |
+
+立项必须带 `Idempotency-Key`，1～128 个 ASCII 字母、数字或 `._:-`。按课程、操作者、动作和键唯一。资格行加锁后复核立项许可，重放还需保有项目读取权。同键同内容重复返回原项目编号，同键不同内容为 409。创建项目、组长关系、审计和回执同事务提交。仅撤销立项许可不影响已获授权的项目读取。
+
 ## 交互示例
 
 下例为虚构 SOURCE 请求正文。branch 和 expected_sha 必须来自服务器查询，同键重放查原作业。完整 SHA 为示意，不能用于实测。

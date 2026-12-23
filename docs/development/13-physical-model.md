@@ -23,6 +23,8 @@
 
 ## 迁移与扩展
 
+步骤 0 的[初始迁移](../../backend/migrations/versions/0001_foundation.py)建立 users、browser_sessions、courses、course_enrollments、projects、project_members、collaboration_logs 和 command_receipts。项目创建时间按 UTC 写入，项目内的活动组长由可空生成列 leader_slot 的唯一约束限制。立项回执按课程、用户、动作、请求键唯一，保存规范化摘要与项目引用。未进入本步骤的画像、策略、需求版本和后续动作字段随新增迁移实现。
+
 1. 先建立身份、会话、课程、项目、成员、审计与回执表。再建立运行、用量、待决、条目、文档和审计主体，再加入任务、映射和交付。循环引用先建表后加可空指针，绑定跨项目父子时用项目与对象组合键。
 2. P1 增加 requirement_changes（旧版、差异、影响、决定）、review_appeals（提交、理由、补证、处理轮次）、git_identities（平台与验证账号）、repo_push_events（绑定版本、投递号、推送摘要）。活动变更按项目唯一，投递按平台、绑定、投递号去重。
 3. 数据变更遵循[升级与还原](./19-verification-ops.md)。验收时检查跨组外键、唯一冲突、撤权、两人并发、重启后租约接管和孤立文件。日志仅保留统计需要的责任、截止、估时与版本快照。
