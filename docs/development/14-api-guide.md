@@ -37,6 +37,8 @@
 
 以下是步骤 0 已实现的接口。其余资源按计划接入。所有写请求使用配置的同源 Origin 和 `X-Requested-With: cpac`。登录后写请求再带 `X-CSRF-Token`，值取自当前会话。响应包含 `X-Request-ID` 和 `Cache-Control: no-store`。
 
+账号密码登录和立项仅接受 `application/json`，缺少或不支持的媒体类型返回 415，JSON 语法错误返回 400，字段校验失败返回 422。失败页面显示服务端返回的请求编号，连接中断且未收到编号时不生成替代编号。立项成功的服务日志仅用请求编号和项目编号关联创建事件，不记录请求正文。
+
 | 路径（前缀 /api） | 请求与结果 |
 | --- | --- |
 | GET auth/config | 返回 demo 标志。仅隔离演示环境注册 POST auth/demo/{username}，限有效演示用户 |

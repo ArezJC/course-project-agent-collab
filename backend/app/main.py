@@ -17,6 +17,8 @@ MESSAGES = {
     "ORIGIN_DENIED": "请求来源无效", "INVALID_INPUT": "请检查输入内容",
     "CREATE_FORBIDDEN": "当前账号无立项权限", "INVALID_IDEMPOTENCY_KEY": "请提供有效请求键",
     "IDEMPOTENCY_MISMATCH": "该请求键已用于其他内容", "UNAVAILABLE": "服务暂时不可用",
+    "UNSUPPORTED_MEDIA_TYPE": "请求正文请使用 application/json",
+    "INVALID_JSON": "请求正文不是有效的 JSON",
 }
 
 
@@ -48,6 +50,10 @@ def create_app():
                 or request.headers.get("x-requested-with") != "cpac"
             ):
                 response = failure(request, 403, "ORIGIN_DENIED")
+            elif (request.method == "POST" and request.url.path in ("/api/auth/login", "/api/projects")
+                  and request.headers.get("content-type", "").partition(";")[0].strip().lower()
+                  != "application/json"):
+                response = failure(request, 415, "UNSUPPORTED_MEDIA_TYPE")
             else:
                 response = await call_next(request)
         except Exception as exc:
@@ -56,12 +62,15 @@ def create_app():
         response.headers["X-Request-ID"] = request.state.rid
         response.headers["Cache-Control"] = "no-store"
         route = request.scope.get("route")
-        log.info("request=%s %s %s result=%d", request.state.rid, request.method,
-                 getattr(route, "path", "-"), response.status_code)
+        log.info("request=%s %s %s result=%d project_id=%s", request.state.rid, request.method,
+                 getattr(route, "path", "-"), response.status_code,
+                 getattr(request.state, "project_id", "-"))
         return response
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
+        if any(error["type"] == "json_invalid" for error in exc.errors()):
+            return failure(request, 400, "INVALID_JSON")
         return failure(request, 422, "INVALID_INPUT")
 
     @app.exception_handler(StarletteError)
@@ -133,7 +142,9 @@ def create_app():
     @app.post("/api/projects", status_code=201)
     def create(body: projects.ProjectInput, request: Request):
         with engine.begin() as conn:
-            return projects.create_project(conn, auth.identity(conn, request, write=True),
-                                           body, request.headers.get("idempotency-key"))
+            result = projects.create_project(conn, auth.identity(conn, request, write=True),
+                                             body, request.headers.get("idempotency-key"))
+        request.state.project_id = result["id"]
+        return result
 
     return app

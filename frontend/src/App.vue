@@ -13,6 +13,14 @@ const courses=ref<api.Course[]>([]),projects=ref<api.Project[]>([]),detail=ref<a
 const selected=ref(0),create=ref(false),form=ref<InstanceType<typeof NewProject>>()
 const course=computed(()=>courses.value.find(c=>c.id===selected.value))
 const next=api.latestOnly()
+const rid=ref("")
+const signingOut=ref(false)
+// 只广播会话发生变化，不在标签页间传输账号、令牌或项目内容。
+const sessionChanges=new BroadcastChannel("cpac-session")
+sessionChanges.onmessage=()=>{
+  path(0)
+  restore()
+}
 const page=computed(()=>create.value?t("创建项目","Create project"):detail.value?t("项目概览","Overview"):"")
 const home=computed(()=>user.value?.user.role==="ADMIN"?t("平台管理","Administration"):t("课程与项目","Courses & projects"))
 
@@ -25,6 +33,8 @@ function clear(){
   detail.value=undefined
   create.value=false
   error.value=""
+  rid.value=""
+  signingOut.value=false
   loading.value=false
 }
 function route(){
@@ -35,6 +45,7 @@ function path(pid:number){
   history.replaceState(null,"",pid?"#project/"+pid:location.pathname)
 }
 async function open(pid=0,cid=selected.value){
+  if(signingOut.value || !user.value) return
   const fresh=next()
   loading.value=true
   create.value=false
@@ -59,6 +70,7 @@ async function open(pid=0,cid=selected.value){
   } catch(e) {
     if(!fresh()) return
     if(e instanceof api.ApiError && e.status===401) return clear()
+    rid.value=api.requestId(e)
     if(e instanceof api.ApiError && [403,404].includes(e.status)){
       path(0)
       error.value="denied"
@@ -67,18 +79,25 @@ async function open(pid=0,cid=selected.value){
     if(fresh()) loading.value=false
   }
 }
-function signed(session:api.Session){
+function signed(session:api.Session,notify=false){
+  if(notify) sessionChanges.postMessage("changed")
   user.value=session
   open(route())
 }
 async function restore(){
+  clear()
+  const fresh=next()
   loading.value=true
-  error.value=""
   try {
-    demo.value=(await api.request("/api/auth/config",api.config)).demo
-    signed(await api.request("/api/auth/me",api.session))
+    const config=await api.request("/api/auth/config",api.config)
+    if(!fresh()) return
+    demo.value=config.demo
+    const session=await api.request("/api/auth/me",api.session)
+    if(fresh()) signed(session)
   }catch(e){
+    if(!fresh()) return
     clear()
+    rid.value=api.requestId(e)
     if(!(e instanceof api.ApiError && e.status===401)) error.value="network"
   }
 }
@@ -86,21 +105,33 @@ function back(){
   if(!form.value || form.value.leave()) open()
 }
 async function logout(){
-  if(!user.value || (form.value && !form.value.leave())) return
+  if(signingOut.value || !user.value || (form.value && !form.value.leave())) return
+  signingOut.value=true
   const fresh=next()
   const csrf=user.value.csrf_token
   try{
     await api.request("/api/auth/logout",api.empty,{csrf})
   }catch(e){
     if(!fresh()) return
+    if(e instanceof api.ApiError && e.message==="CSRF_FAILED"){
+      path(0)
+      return restore()
+    }
     if(!(e instanceof api.ApiError && e.status===401)){
+      signingOut.value=false
+      loading.value=false
+      rid.value=api.requestId(e)
       error.value="logout"
       return
     }
   }
-  if(fresh()){path(0);clear()}
+  if(fresh()){
+    path(0)
+    clear()
+    sessionChanges.postMessage("changed")
+  }
 }
-function denied(){ create.value=false; error.value="denied" }
+function denied(id:string){ create.value=false; rid.value=id; error.value="denied" }
 function navigate(){
   if(!user.value) return
   if(form.value && !form.value.leave()){path(0);return}
@@ -108,11 +139,18 @@ function navigate(){
 }
 // 另一标签页可能更换了同源 Cookie。恢复焦点时先核对会话，再保留当前表单。
 async function verifySession(){
+  if(signingOut.value) return
+  // 被切走时仍在加载的请求不能继续向恢复后的页面写入。
+  if(loading.value) return restore()
   const previous=user.value
-  if(!previous || loading.value) return
+  if(!previous) return
   try {
     const current=await api.request("/api/auth/me",api.session)
-    if(previous!==user.value || current.csrf_token===previous.csrf_token) return
+    if(previous!==user.value || signingOut.value) return
+    if(current.csrf_token===previous.csrf_token && current.user.role===previous.user.role){
+      if(detail.value) await open(detail.value.id)
+      return
+    }
     clear()
     path(0)
     signed(current)
@@ -127,6 +165,7 @@ onMounted(()=>{
   window.addEventListener("focus",verifySession)
 })
 onBeforeUnmount(()=>{
+  sessionChanges.close()
   window.removeEventListener("hashchange",navigate)
   window.removeEventListener("focus",verifySession)
 })
@@ -150,8 +189,12 @@ async function start(){
     <button class="mobile" v-if="user" :title="t('退出登录','Sign out')" @click="logout"><SwitchButton/></button>
   </header>
   <template v-if="!user">
-    <div v-if="error" class="empty" role="alert"><button @click="restore">{{t("连接失败，重试","Connection failed. Retry")}}</button></div>
-    <Login v-else-if="!loading" :demo="demo" @signed="signed"/>
+    <div v-if="error" class="empty" role="alert">
+      <button @click="restore">{{t("连接失败，重试","Connection failed. Retry")}}</button>
+      <small v-if="rid">{{t("请求编号","Request ID")}} {{rid}}</small>
+    </div>
+    <Login v-else-if="!loading" :demo="demo" @signed="signed($event,true)"/>
+    <div v-else class="empty" role="status">{{t("加载中…","Loading…")}}</div>
   </template>
   <template v-else>
     <aside class="sidebar">
@@ -165,10 +208,18 @@ async function start(){
       <button @click="logout" :title="t('退出登录','Sign out')"><SwitchButton/><span>{{t("退出登录","Sign out")}}</span></button>
     </aside>
     <main class="workspace" ref="main" id="content" tabindex="-1">
-      <p v-if="error==='logout'" role="alert">{{t("退出未确认，请重试。","Sign-out not confirmed. Retry.")}}</p>
+      <div class="compact-identity">
+        <b>{{user.user.display_name}}</b>
+        <span>{{label(detail?.project_role ?? user.user.role)}}</span>
+        <span v-if="detail && course">{{course.name}} · {{course.term}}</span>
+      </div>
+      <p v-if="error==='logout'" role="alert">{{t("退出未确认，请重试。","Sign-out not confirmed. Retry.")}}
+        <small v-if="rid">{{t("请求编号","Request ID")}} {{rid}}</small>
+      </p>
       <p v-if="loading" role="status">{{t("加载中…","Loading…")}}</p>
       <div v-else-if="error && error!=='logout'" class="card" role="alert">
         {{error==="denied"?t("资源不可用或权限已变化。","Unavailable or access changed."):t("无法读取数据。","Unable to load.")}}
+        <small v-if="rid">{{t("请求编号","Request ID")}} {{rid}}</small>
         <button @click="open(route())">{{error==="denied"?home:t("重试","Retry")}}</button>
       </div>
       <NewProject v-else-if="create" ref="form" :courses="courses" :selected="selected" :csrf="user.csrf_token"

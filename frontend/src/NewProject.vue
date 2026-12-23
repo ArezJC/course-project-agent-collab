@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from "vue"
 import { ElButton } from "element-plus"
-import { ApiError, createCommand, request, result, list, type Course } from "./api"
+import { ApiError, createCommand, request, requestId, result, list, type Course } from "./api"
 import { t } from "./ui"
 
 const props=defineProps<{courses:Course[],selected:number,csrf:string}>()
-const emit=defineEmits<{created:[pid:number,cid:number],cancel:[],expired:[],denied:[]}>()
+const emit=defineEmits<{created:[pid:number,cid:number],cancel:[],expired:[],denied:[id:string]}>()
 const course=ref(props.selected),title=ref(""),requirements=ref("")
-const command=createCommand(),busy=ref(false),error=ref("")
+const command=createCommand(),busy=ref(false),error=ref(""),rid=ref("")
 let uncertainBody=""
 const dirty=computed(()=>!!(title.value||requirements.value))
 const size=computed(()=>Array.from(requirements.value).length)
@@ -35,7 +35,8 @@ async function save(){
     emit("created",saved.id,course.value)
   }catch(e){
     if(e instanceof ApiError && e.status===401) return emit("expired")
-    if(e instanceof ApiError && [403,404].includes(e.status)) return emit("denied")
+    rid.value=requestId(e)
+    if(e instanceof ApiError && [403,404].includes(e.status)) return emit("denied",rid.value)
     if(e instanceof ApiError && e.status<500) {
       error.value=e.status===409?"conflict":"invalid"
     } else {
@@ -46,7 +47,10 @@ async function save(){
         matches.value=rows.filter(p=>p.title===data.body.title).map(p=>p.id)
       } catch(check) {
         if(check instanceof ApiError && check.status===401) emit("expired")
-        else error.value="offline"
+        else {
+          error.value="offline"
+          rid.value=requestId(check) || rid.value
+        }
       }
     }
   }finally{busy.value=false}
@@ -71,6 +75,7 @@ async function save(){
           error==="invalid"?t("请检查输入内容。","Check the form."):
           error==="offline"?t("无法核对创建结果，请保持内容不变后重试。","Unable to verify. Retry without changing the form."):
           t("创建结果待确认，已核对同名项目。可保持原内容重试。","Creation unconfirmed. Checked matching projects. Retry unchanged.")}}
+        <small v-if="rid">{{t("请求编号","Request ID")}} {{rid}}</small>
         <button type="button" v-for="pid in matches" :key="pid" @click="leave() && $emit('created',pid,course)">{{t("查看同名项目","View matching project")}} #{{pid}}</button>
       </div>
       <div class="actions">

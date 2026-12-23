@@ -47,8 +47,15 @@ export const empty = (v:unknown): v is null => v===null
 
 export class ApiError extends Error {
   status: number
-  constructor(status:number, code:string) { super(code); this.status=status }
+  requestId: string
+  constructor(status:number, code:string, requestId="") {
+    super(code)
+    this.status=status
+    this.requestId=requestId
+  }
 }
+
+export const requestId = (error:unknown) => error instanceof ApiError ? error.requestId : ""
 
 type Write = {body?:object, csrf?:string, key?:string}
 export async function request<T>(path:string, valid:(v:unknown)=>v is T, write?:Write):Promise<T> {
@@ -64,22 +71,29 @@ export async function request<T>(path:string, valid:(v:unknown)=>v is T, write?:
     headers, method:write ? "POST":"GET", credentials:"same-origin", redirect:"error",
     body:JSON.stringify(write?.body), signal:AbortSignal.timeout(15000),
   })
-  const data:unknown = response.status===204 ? null : await response.json()
+  let rid=response.headers.get("X-Request-ID") ?? ""
+  let data:unknown = null
+  if(response.status!==204) {
+    try { data=await response.json() }
+    catch { throw new ApiError(response.ok ? 502 : response.status,"INVALID_RESPONSE",rid) }
+  }
+  if(!rid && record(data) && typeof data.request_id==="string") rid=data.request_id
   if(!response.ok) throw new ApiError(response.status,
-    record(data) && typeof data.code==="string" ? data.code : "REQUEST_FAILED")
-  if(!valid(data)) throw new ApiError(502,"INVALID_RESPONSE")
+    record(data) && typeof data.code==="string" ? data.code : "REQUEST_FAILED",rid)
+  if(!valid(data)) throw new ApiError(502,"INVALID_RESPONSE",rid)
   return data
 }
 
 // 只在当前表单内保留请求键。网络失败后重试同一份正文不会重复立项。
 export function createCommand() {
-  let last = "", key = ""
+  const keys=new Map<string,string>()
   return (draft:Draft, csrf:string) => {
     const body = {...draft, title:draft.title.trim()}
     const fingerprint = JSON.stringify(body)
-    if(fingerprint!==last) {
+    let key=keys.get(fingerprint)
+    if(!key) {
       key=crypto.randomUUID()
-      last=fingerprint
+      keys.set(fingerprint,key)
     }
     return {body,csrf,key}
   }

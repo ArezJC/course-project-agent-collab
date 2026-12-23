@@ -2,13 +2,13 @@
 import { ref } from "vue"
 import { ElButton } from "element-plus"
 import { User, Lock, View, Hide } from "@element-plus/icons-vue"
-import { request, session, ApiError, type Session } from "./api"
+import { request, requestId, session, ApiError, type Session } from "./api"
 import { t } from "./ui"
 
 defineProps<{demo:boolean}>()
 const emit=defineEmits<{signed:[session:Session]}>()
 const username=ref(""),password=ref(""),error=ref("")
-const busy=ref(false),show=ref(false)
+const busy=ref(false),show=ref(false),rid=ref("")
 
 async function login(name?:string){
   if(busy.value) return
@@ -19,6 +19,7 @@ async function login(name?:string){
       : await request("/api/auth/login",session,{body:{username:username.value.trim(),password:password.value}})
     emit("signed",result)
   } catch(e) {
+    rid.value=requestId(e)
     error.value=e instanceof ApiError && e.status===401?"invalid":"unavailable"
   } finally {
     password.value=""
@@ -49,7 +50,10 @@ async function login(name?:string){
           <button type="button" :aria-label="show?t('隐藏密码','Hide password'):t('显示密码','Show password')"
             @click="show=!show"><Hide v-if="show"/><View v-else/></button>
         </div>
-        <p v-if="error" role="alert">{{ error==='invalid'?t("账号或密码不正确","Invalid account or password"):t("登录失败，请重试","Unable to sign in. Try again.") }}</p>
+        <div v-if="error" role="alert">
+          <p>{{ error==='invalid'?t("账号或密码不正确","Invalid account or password"):t("登录失败，请重试","Unable to sign in. Try again.") }}</p>
+          <small v-if="rid">{{t("请求编号","Request ID")}} {{rid}}</small>
+        </div>
         <ElButton native-type="submit" type="primary" :loading="busy">{{ t("登录","Sign in") }}</ElButton>
         <div v-if="demo" class="demo">
           <span>{{ t("本地演示 · 选择身份体验","Local demo · choose a role") }}</span>
