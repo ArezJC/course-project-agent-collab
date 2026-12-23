@@ -9,6 +9,7 @@ test("请求键仅复用同一规范化内容", () => {
   assert.equal(first.body.title,"x")
   assert.equal(first.key,cmd({...form,title:"x"},"csrf").key)
   assert.notEqual(first.key,cmd({...form,course_id:2},"csrf").key)
+  assert.equal(first.key,cmd(form,"csrf").key)
   assert.notEqual(first.key,api.createCommand()(form,"csrf").key)
 })
 
@@ -36,6 +37,8 @@ test("限定同源，传递请求头并拒绝伪成功",async t=>{
   assert.deepEqual(await api.request("/api/projects",api.result,cmd),{id:42})
   fn.mock.mockImplementation(async()=>Response.json({id:"42"}))
   await assert.rejects(api.request("/api/projects",api.result,cmd),/INVALID_RESPONSE/)
-  fn.mock.mockImplementation(async()=>Response.json({code:"IDEMPOTENCY_MISMATCH"},{status:409}))
-  await assert.rejects(api.request("/api/projects",api.result,cmd),e=>e.status===409)
+  fn.mock.mockImplementation(async()=>Response.json({code:"IDEMPOTENCY_MISMATCH",request_id:"ref1"},{status:409}))
+  await assert.rejects(api.request("/api/projects",api.result,cmd),e=>e.status===409 && api.requestId(e)==="ref1")
+  fn.mock.mockImplementation(async()=>new Response("offline",{status:503,headers:{"X-Request-ID":"ref2"}}))
+  await assert.rejects(api.request("/api/projects",api.result,cmd),e=>e.status===503 && api.requestId(e)==="ref2")
 })

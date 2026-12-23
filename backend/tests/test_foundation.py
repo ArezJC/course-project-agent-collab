@@ -105,7 +105,10 @@ def test_scopes(api, name, visible):
         for suffix in ("", "/members"):
             r = c.get(f"/api/projects/{pid}{suffix}")
             assert r.status_code == (200 if pid in visible else 404)
-            assert "password" not in r.text and "former" not in r.text
+            assert "password" not in r.text
+            if pid == 1 and pid in visible:
+                members = r.json() if suffix else r.json()["members"]
+                assert {m["id"] for m in members} == {1, 2}
             if pid not in visible:
                 assert r.json()["code"] == "NOT_FOUND" and r.json()["request_id"] == r.headers["X-Request-ID"]
 
@@ -120,6 +123,20 @@ def test_project_permission_and_validation(api):
                     {"initial_requirement": "字"*12001}):
         assert submit(c, "invalid", {**BODY, **invalid}).status_code == 422
     assert submit(c, "limits", {**BODY, "title": "题"*160, "initial_requirement": "字"*12000}).status_code == 201
+
+
+@pytest.mark.parametrize("path", ["/api/auth/login", "/api/projects"])
+def test_json_errors(api, path):
+    c = client(api, "leader")
+    for content_type, body, status, code in (
+        ("text/plain", "{}", 415, "UNSUPPORTED_MEDIA_TYPE"),
+        ("application/json; charset=utf-8", "{", 400, "INVALID_JSON"),
+        ("application/json", "{}", 422, "INVALID_INPUT"),
+    ):
+        response = c.post(path, content=body, headers={"Content-Type": content_type})
+        assert response.status_code == status
+        assert response.json()["code"] == code
+        assert response.json()["request_id"] == response.headers["X-Request-ID"]
 
 
 def test_two_sessions_same_command(api, engine):
@@ -187,7 +204,10 @@ def test_rollback(api, engine, monkeypatch):
     assert submit(c, "rollback", body).status_code == 201
 
 
-def test_isolation_after_switch_and_revocation(api, engine):
+@pytest.mark.parametrize("table,scope", [
+    ("course_enrollments", "course_id=1"), ("project_members", "project_id=1")
+])
+def test_isolation_after_switch_and_revocation(api, engine, table, scope):
     c = client(api, "leader")
     old = c.cookies[auth.COOKIE]
     assert c.get("/api/projects/2").status_code == 200
@@ -196,12 +216,15 @@ def test_isolation_after_switch_and_revocation(api, engine):
     another = client(api)
     another.cookies.set(auth.COOKIE, old)
     assert another.get("/api/auth/me").status_code == 401
+    query = text(f"UPDATE {table} SET active=:active WHERE {scope} AND user_id=2")
     with engine.begin() as db:
-        db.execute(text("UPDATE course_enrollments SET active=0 WHERE course_id=1 AND user_id=2"))
+        db.execute(query, {"active": False})
     try:
-        assert c.get("/api/courses").json() == []
+        assert bool(c.get("/api/courses").json()) == (table == "project_members")
         assert c.get("/api/projects").json() == []
         assert c.get("/api/projects/1/members").status_code == 404
+        visible = client(api, "teacher").get("/api/projects/1/members").json()
+        assert [m["id"] for m in visible] == [1]
     finally:
         with engine.begin() as db:
-            db.execute(text("UPDATE course_enrollments SET active=1 WHERE course_id=1 AND user_id=2"))
+            db.execute(query, {"active": True})
