@@ -1,6 +1,6 @@
 # 《基于角色分工的课程项目智能体协作系统设计与实现》数据库设计说明书
 
-**H2.0 目标设计** · [CR-008](./00-decisions.md#cr-008)。功能、用例与示例均按计划描述，需在实现阶段验证。
+**H2.3 目标设计** · [CR-011](./00-decisions.md#cr-011)。功能、用例与示例均按计划描述，需在实现阶段验证。
 
 ## Entities
 
@@ -8,6 +8,14 @@
 
 ~~~mermaid
 erDiagram
+  colleges ||--o{ majors : contains
+  majors ||--o{ classes : contains
+  colleges o|--o{ users : teacher_affiliation
+  classes o|--o{ users : student_affiliation
+  users ||--o{ browser_sessions : signs_in
+  users o|--o{ admin_audit_events : acts
+  agent_config_versions ||--o{ run_agent_configs : pins
+  agent_runs ||--|{ run_agent_configs : captures
   projects ||--o{ requirement_versions : owns
   requirement_versions ||--|{ requirement_items : includes
   requirement_items ||--o{ task_requirements : traced
@@ -15,6 +23,9 @@ erDiagram
   projects ||--o{ tasks : assigns
   tasks ||--o{ task_submissions : delivers
   task_submissions ||--o{ reviews : receives
+  projects ||--o{ delivery_artifacts : owns
+  task_submissions |o--|{ delivery_artifacts : includes
+  acceptance_rounds |o--o| delivery_artifacts : integration_snapshot
   projects ||--o{ acceptance_rounds : verifies
   projects ||--o{ agent_runs : initiates
   agent_runs ||--o{ model_attempts : uses
@@ -28,8 +39,16 @@ erDiagram
 2. 草稿与正式版本分离。一个项目同类最多有一条待决。组长确认后按来源生成不可变正式版本并改变当前指针。重新渲染和下载不产生新业务版本。
 3. 任务送审记录实际提交人、当时负责人、绑定版本或报告摘要。每次新交付追加，补证和重审追加轮次。项目验收另存集成快照与当轮证据清单。历史内容不随分支移动、人员移交或条目修订而改变。
 4. 并发命令先复验身份和回执，按项目、待决或任务、提交及轮次顺序加锁，同类多行按主键升序。模型用量短事务独立，先全局后项目。慢操作退出事务再执行。
-5. 数据库记录证据标识、摘要、大小和私有存储键。原件、任务快照和集成快照保存在私有卷，可重建缓存另放。必须验证内容可读且摘要匹配才接纳引用，缺失需标出并阻止据此通过。
+5. MySQL 的 delivery_artifacts 保存项目、证据编号、RustFS 对象键、字节数与 SHA-256。报告原件、补证及任务快照归属相应提交，集成快照归属验收轮次，二者互斥。对象键由服务端生成，重提使用新键。引用前须验证内容可读且摘要匹配，缺失需标出并阻止据此通过。
+
+   文档正文和来源版本由 MySQL 管理。RustFS 中可重建的导出副本与原始证据分开存放，不作为交付证据或新文档版本。
 6. 同一运行只发布一次。保留状态、已完成步骤、下一步、结果和租约，无第二套审批存储。先检查既有结果再恢复。历史引用受当前权限控制。
+
+## 平台数据（P1）
+
+师生账号保持单一平台身份。教师关联学院，学生关联班级并由班级推导专业和学院。缺少归属的存量账号可暂留空，新建与换角时校验对应归属。人员归属、课程资格和项目成员关系分别维护，不作级联授权。禁用不删除账号或改写历史署名。
+
+运行受理时保存发起人的授权版本，并一次性固定本次所需的主责和咨询角色配置。平台审计独立于项目时间轴，后台命令回执不借用课程编号。系统日志通过受限查询读取，运行指标从状态和尝试明细汇总，不复制项目内容。
 
 ## 数据演进
 

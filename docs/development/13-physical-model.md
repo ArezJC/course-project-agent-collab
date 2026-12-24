@@ -13,13 +13,26 @@
 | tasks、task_dependencies | 任务号、计划版本、初始比较基线、责任人、状态与版本、交付规则、估时、截止、有效标志。边含前置、后置、类型、契约引用 | 项目内任务号唯一，按项目和状态、责任人和期限索引。任务对唯一，双向可查 |
 | task_requirements | 任务、需求版本、验收条目、局部检查编号、贡献说明 | 联合唯一，按条目反查任务。历史映射不覆盖 |
 | repo_bindings、capture_jobs | 平台、仓库标识、只读授权引用、绑定版本。作业记录目标、基线、分支、期望 SHA、租约与领取代次 | 绑定按项目和版本唯一，至多一个活动绑定。作业按目标唯一占用在途槽 |
-| delivery_artifacts | 来源、类型、私有键、摘要、大小、文件清单、绑定与实际 SHA | 来源作业和用途唯一。报告上传不依赖取件作业 |
+| delivery_artifacts | 项目、来源、类型、RustFS 对象键、SHA-256、字节数、文件清单、绑定与实际 SHA | 对象键在桶内唯一。按项目和材料编号查询。来源作业和用途唯一，报告上传不依赖取件作业 |
 | task_submissions、reviews | 任务、序号、负责人、提交人、材料。审查轮次、规则结果、定位、结论、理由、决定者 | 任务内提交序号唯一，提交内轮次唯一。任务只指向当前提交 |
 | acceptance_rounds | 轮次、需求及计划版本、集成快照、使用的审查与证据清单、逐项结论和评价 | 项目内轮次唯一，纯报告可无集成引用 |
-| documents | 项目、类型、业务来源及版本、题名、正文引用、生成时间、确认信息 | 来源版本和文档类型联合唯一。按项目、类型、时间查询 |
+| documents | 项目、类型、业务来源及版本、题名、正文引用、生成时间、确认信息 | 来源版本和文档类型联合唯一。按项目、类型、时间查询。导出副本按项目、文档编号、文档版本、格式及模板版本定位，不另建业务版本 |
 | risk_events | 任务、类型、开始与解除时间、来源版本 | 每任务每类一个活动期，按时间窗查询 |
 | model_budgets、model_attempts | 额度范围、周期、上限、已用与预留。尝试记录执行角色、模型、计量、估费、状态、耗时 | 范围和周期唯一。运行内尝试号唯一，状态条件更新防重结 |
 | collaboration_logs、command_receipts | 项目、动作、主体类型、主体标识、前后版本和变更摘要。回执含作用域、操作者、键、摘要和结果引用 | 按时间及主键回放。回执按作用域、操作者和键唯一。browser_sessions 管理会话 |
+
+## 平台后台字典（P1）
+
+| 实体 | 关键字段与约束 |
+| --- | --- |
+| colleges、majors、classes | id、code、name、active、version。专业必填 college_id，班级必填 major_id。学院编码全局唯一，其他编码与父 ID 联合唯一。父级外键限制删除，按父级和状态查询 |
+| users | 沿用 username、display_name、role、active。新增 version、auth_version、credential_ready、can_create_course、college_id、class_id。已有有效凭据标为就绪，未就绪账号不得启用。教师只关联学院，学生只关联班级，非教师无建课权。按角色、状态、归属和 id 分页 |
+| agent_config_versions、agent_config_heads | 配置按 (role_code, version) 唯一，含说明版本、模型、输入输出上限、超时、发布人和时间。每角色一条当前指针，以复合外键指向同角色版本。历史不可覆盖 |
+| agent_runs、run_agent_configs | 运行保留发起人授权版本，系统任务另标来源。映射按 (run_id, role_code) 唯一，复合外键引用角色版本，重试及复核沿用原映射 |
+| admin_audit_events | id、occurred_at、actor_id、action、target_type、target_id、request_id、result、reason_code、before_version、after_version。仅追加。按请求编号或时间与 id 检索，未认证时主体可空 |
+| admin_command_receipts | 按管理员、动作和请求键唯一，保存规范化摘要及对象或版本引用。独立于步骤 0 的立项回执，无课程外键 |
+
+新增迁移按基础资料、账号扩展、审计与回执、配置及运行引用顺序实施。既有账号保留身份和启停状态，授权与记录版本从 1 起，原教师保留建课权。归属依据可信资料回填，既有运行只关联可核实的配置，缺失标未知。首版指针来自已批准的部署配置。升级切换时清理旧会话并排空旧作业，防止用新版本补写历史。
 
 ## 迁移与扩展
 

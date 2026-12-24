@@ -28,7 +28,7 @@ git -C ../cpac-desktop-qa status --porcelain=v1 --untracked-files=all
 
 ## 2. 实现阶段的环境隔离
 
-Windows 日常开发在 WSL 2 中使用 Podman 运行独立 MySQL 实例。整栈验收计划使用 Docker Compose。工作树之间分开配置、项目名、卷、临时库和回环端口。禁止复用个人数据库或覆盖其他实例。验收要求见[恢复演练](./19-verification-ops.md)。
+Windows 日常开发在 WSL 2 中使用 Podman 运行独立 MySQL 实例。整栈验收计划使用 Docker Compose。工作树之间分开配置、项目名、卷、临时库和回环端口。从步骤 3 的文件联调开始，每个环境另备独立 RustFS 实例、私有桶、凭据与持久卷。步骤 0 启动器不创建 RustFS。禁止复用个人数据库、存储桶或覆盖其他实例。验收要求见[恢复演练](./19-verification-ops.md)。
 
 ## Stage 0
 
