@@ -2,7 +2,7 @@
 
 已实现 P0 步骤 0 的会话、授权、课程和项目读取、立项及审计回执。见[运行与验证](./local-development.md#stage-0)、[已实现接口](./14-api-guide.md#stage-0)和[交接记录](./11-work-plan.md#stage-0)。其余能力按实施顺序开发和验证。
 
-**现行设计为 [H2.0 · CR-008](./00-decisions.md#cr-008)**。按[需求](./01-srs.md)和[架构](./02-architecture.md)实施。P0 打通五个角色、一个真实 Git 平台、按 SHA 送审、DOCX/PDF 报告、文档中心和教师验收。P1 完成双平台实测、身份与推送、需求变更、申诉、Word 导出和三组评测。P2 为扩展。
+**现行设计为 [H2.3 · CR-011](./00-decisions.md#cr-011)**。按[需求](./01-srs.md)和[架构](./02-architecture.md)实施。P0 打通五个角色、一个真实 Git 平台、按 SHA 送审、DOCX/PDF 报告、[RustFS 对象存储](./06-operations.md#deployment)、文档中心和教师验收。P1 完成双平台实测、身份与推送、需求变更、申诉、Word 导出、三组评测和[管理员后台](./17-pages.md#u13)。P2 为扩展。
 
 ## 开工前
 

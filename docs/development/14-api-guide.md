@@ -5,7 +5,7 @@
 | 范围 | 方法和资源 | 输入与主要返回 |
 | --- | --- | --- |
 | 会话与项目 | POST auth/login、auth/logout，GET auth/me、courses、projects、P，POST projects | 会话按 [03](./03-contracts.md#authorization) 鉴权。项目详情含当前阶段、版本、可操作项和正式需求引用 |
-| 课程与画像 | POST courses，GET/PUT C/policy、C/enrollments/{id}、me/profile | 教师写前两项。策略、资格、本人技能与周容量分别条件写入 |
+| 课程与画像 | POST courses，GET/PUT C/policy、C/enrollments/{id}、me/profile | P1 建课另验 can_create_course，名单和策略限任课教师。策略、资格、本人技能与周容量分别条件写入 |
 | 团队 | GET P/members，PUT/DELETE P/members/{id}，POST P/transfers 及 P/transfers/{id}/accept | 组长发起交接、目标成员接受。教师异常指定时带 reason，由服务核实任课权 |
 | 运行 | POST P/agent-runs，GET P/agent-runs/{id} 及其 /events | 按 action 选择角色。追问补答带 context_run_id 和 user_input，任务辅助带 task_id。返回运行、结构化结果或进度 |
 | 待决 | GET P/gates，POST P/gates/{id}/revisions、P/gates/{id}/decision | 编辑提交基础版本及变更，202 重新复核。确认或驳回带 draft_version、decision，驳回带 feedback |
@@ -14,12 +14,16 @@
 | 提交 | POST T/submissions，GET P/capture-jobs/{id}、T/submissions 及其 /{id} | SOURCE 用 JSON，202 返回 job_id。REPORT 用 multipart 的 file 与 task_version，保存后 201 返回 submission_id。取件详情成功后给正式结果引用 |
 | 审查 | POST T/submissions/{id}/review-decisions | 任课教师提交 review_round、RETRY 或 PASS/FAIL、理由及证据编号。仅当前不确定轮次可操作 |
 | 项目验收 | POST P/acceptance-rounds，GET P/acceptance-rounds 及其 /{id}，POST P/acceptance-rounds/{id}/decision | 含 SOURCE 指定默认分支头及版本，202 返回作业。纯报告 201 建轮次。决定带逐项评价及 ARCHIVE 或 RETURN_FOR_REWORK、原因与整改任务 |
-| 成果 | GET P/documents、P/documents/{id} 及其 /download，GET P/artifacts/{id} | 按类型与版本查正文和来源，下载 format=md，P1 指定 docx。材料下载读取授权私有流 |
+| 成果 | GET P/documents、P/documents/{id} 及其 /download，GET P/artifacts/{id} | 按类型与版本查正文和来源，下载 format=md，P1 指定 docx。后端按当前权限从 RustFS 读取原件、快照或指定版本的导出文件 |
 | 风险与统计 | GET P/risks、P/timeline、P/statistics，POST P/inspections | 只返回本组与时间窗。任课教师触发规则复查，组长或教师可请求周报运行 |
 | P1 增量 | POST P/requirement-changes 及其 /{change_id}/decision，POST T/submissions/{id}/appeals 及其 /{appeal_id}/decision | 变更需基础版本、影响和审批。负责人针对当前打回提交附理由与补证。教师受理时追加审查轮次，拒绝须说明理由 |
 | P1 推送 | POST /api/hooks/{platform}/{binding_id}，POST P/git-identities/verify | 只接验签事件，按绑定去重。验证本人平台账号，不能用提交邮箱自行认领 |
 
+下载时，客户端只提交业务编号和允许的导出格式。桶名、对象键及存储地址仅由服务端解析。接口先检查项目与对象权限，再按[文件读写约定](./03-contracts.md#write-rules)处理。RustFS 暂时不可用时，同步读写返回 503 和请求编号，异步取件标为 FAILED。原始证据缺失或校验失败时返回 409 并标明不可核验。导出副本缺失时由服务端按冻结版本重建。
+
 仓库首次绑定前，组长通过 POST P/repository/authorizations 指定平台和仓库标识，申请短时授权关联。按平台返回安装确认入口或项目公钥。服务校验授权后允许 PUT P/repository 引用本次关联，不能传任意 URL 或访问凭据。换绑、解绑与过期作业按[取件规则](./18-algorithms.md)处理。
+
+P1 登录和 `GET auth/me` 返回当前用户的 `can_create_course`，供前台显示建课入口。服务端每次创建课程都复核该权限。后台目标资源见 [Admin](#admin)。
 
 ## 运行与人工处理
 
@@ -79,6 +83,22 @@
 ~~~json
 {"review_round":1,"decision":"FAIL","reason":"时段冲突返回 500，与已确认的 409 契约不符","evidence_ids":["E7"]}
 ~~~
+
+## Admin
+
+以下为 P1 目标接口（FR-24～29），统一前缀 `/api/admin`。只接受有效 ADMIN 会话，写入按[条件与回执规则](./03-contracts.md#write-rules)处理。GET 列表按游标分页，返回 `items`、`next_cursor`，可编辑项给出 `resource_etag`。详情返回强 ETag。创建成功 201，更新成功 200 并返回新版本。登录名、组织编码或生效关系冲突返回 409，字段或参数越界返回 422。禁止回传密码、散列、会话和模型密钥。
+
+| 资源与方法 | 输入、输出和限制 |
+| --- | --- |
+| GET、POST `/users`，GET、PATCH `/users/{id}` | 按登录名、显示名、角色、归属或启停状态筛选。新增提交 username、display_name、role 和对应归属，初始禁用，建课权默认关闭。PATCH 仅改显示名、同角色归属或 active。未完成凭据初始化不得启用 |
+| GET、PUT `/users/{id}/access` | 查看平台角色和有效权限。写入 role、can_create_course、对应的 college_id 或 class_id 及变更原因。角色限 TEACHER、STUDENT，学生的建课权必须为 false。账号资料与权限共用 users.version，变更后两处 ETag 同时失效。换角同时清除不适用的旧归属，有冲突返回 `ROLE_IN_USE`，不返回关联项目内容 |
+| GET、POST `/{kind}`，GET、PATCH `/{kind}/{id}` | kind 仅 colleges、majors、classes。新增提供 code、name 和适用的父 ID，按父级筛选。更新名称或 active，不改编码或父级。有引用时返回 `ORG_IN_USE` |
+| GET `/agents`、`/agents/{role_code}` | 五个角色、当前参数、可选说明版本与模型、允许范围。角色详情的 ETag 对应当前生效指针 |
+| GET、POST `/agents/{role_code}/versions` | 查询历史或依据当前 ETag 发布，提交 instruction_version、model_id、max_input_tokens、max_output_tokens、timeout_ms 和原因。沿用旧值需重新校验并生成新版本 |
+| GET `/health`、`/usage` | 前者返回检查时间、服务状态、工作进程心跳、排队数、失败和超时数。后者沿用[用量口径](#usage)，P1 可按 model_id 与 role_code 筛选。无心跳标未知或异常 |
+| GET `/logs`、`/audit-events` | 按请求编号和时间窗检索。系统日志可筛组件、级别及错误码，返回脱敏故障摘要。审计可筛操作者、动作、结果，返回目标类型、编号、变更版本及原因码。禁止任意文件路径或日志原文下载 |
+
+时间窗使用 UTC 的 `[from, to)`，非法区间拒绝。当前服务状态和队列深度按采样时点显示，失败数和超时数按窗口统计。监控聚合与日志检索失败显示不可用。新增师生账号的凭据初始化走[部署操作](./06-operations.md)，不经查询接口发放。本人、其他管理员和演示账号不出现在管理清单中，直接访问不可见目标返回 404。无会话返回 401，师生访问后台返回 403。
 
 ## Usage
 
