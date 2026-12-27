@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from graphlib import CycleError, TopologicalSorter
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .srs import StrictModel
 
@@ -17,6 +17,11 @@ class Edge(StrictModel):
     task_id: TaskId
     kind: Literal["HARD", "SOFT"]
     contract_ref: str | None = Field(None, max_length=48)
+
+    @field_validator("contract_ref")
+    @classmethod
+    def blank_contract(cls, value):
+        return value or None
 
 
 class Check(StrictModel):

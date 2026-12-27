@@ -176,3 +176,17 @@ def test_rollback(ready, engine, monkeypatch):
     with engine.connect() as db:
         assert not db.scalar(text("SELECT COUNT(*) FROM tasks WHERE project_id=:p"), {"p": pid})
     assert pending(c, path) == gate and decision(c, path, gate).status_code == 200
+
+
+def test_blank_contract(ready):
+    c, pid, path = ready
+    run = generate(*ready)
+    draft = run["result"]["draft"]
+    draft["tasks"][1]["dependencies"][0]["contract_ref"] = " "
+    draft["tasks"][2]["dependencies"][0]["contract_ref"] = ""
+    edited = generate(*ready, "blank", run, draft)
+    assert edited["result"]["errors"] == ["T3 CONTRACT"]
+    assert edited["gate_id"] is None
+    assert all(t["dependencies"][0]["contract_ref"] is None
+               for t in edited["result"]["draft"]["tasks"][1:3])
+    assert c.get(path).json()["planning"]["run"]["result"] == edited["result"]

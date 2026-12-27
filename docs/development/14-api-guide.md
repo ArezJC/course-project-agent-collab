@@ -144,3 +144,4 @@ P 为 /api/projects/{project_id}。沿用会话、同源、CSRF 和 Idempotency-
 - draft 包含 architecture、interface、contract_ref 和 tasks。任务包含 id、title、type、delivery（SOURCE 相对路径或 REPORT 章节）、skills、hours、assignee_id（可空）、due_at（UTC 日期）、dependencies（task_id、kind、contract_ref）和 checks（id、text、item_id、contribution）。任务号为 T 加正整数，局部检查号如 T1-C1。硬依赖契约为空，软依赖必须引用本版契约。两种边一起查环。
 - 需求角色从冻结 ACCEPTANCE 条目独立分批，每批最多 8 项，演示上限 512 项、128 个任务。首稿先安排主场景，按意见补其余检查后至多复审一次。组长的编辑原样重审。结构错误如工时越界返回 422；可编辑问题如漏项、容量不足、错误成员或依赖环记录 NEEDS_HUMAN、result.errors 和条目意见，无待决。校验覆盖编号与引用，不评价自然语言语义。样例无模型调用预算或需续查的网络批次。
 - 通过后 GET P/gates 返回 PLAN 待决，教师仅摘要，组员不可读未确认稿。向 P/gates/{gate_id}/decision 提交 draft_version、decision（ACCEPT 或 REJECT，驳回附 feedback）。确认重校成员、冻结条目、轮次、批次、图和正文，过期或证据不全 409。成功返回阶段 DEVELOPMENT、plan_version 和 task_count。项目详情 planning.published 展示已派发快照，P/documents 可读 SRS、ARCHITECTURE、WBS。
+- 编辑时省略或只含空白的依赖 contract_ref 统一存为 null。硬依赖允许空值，软依赖缺契约时保留可修正的候选并标记 CONTRACT，不能创建待决。
