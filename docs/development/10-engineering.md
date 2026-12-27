@@ -37,6 +37,26 @@
 | 请求生命周期 | 提交期间防重入，项目切换中断旧订阅或丢弃旧结果。结果不明保留原请求键。冲突时读取当前版本，不能静默覆盖 |
 | `frontend/tests/` | 正反例覆盖请求正文、响应结构、错误、幂等和过期结果。页面行为按 [17](./17-pages.md) 与 08 单独检查 |
 
+<a id="backend-layout"></a>
+
+### Python 后端结构与事务边界
+
+后端是一个 FastAPI 服务。入口 [app/main.py](../../backend/app/main.py) 负责组装应用、注册路由、启动演示任务巡检和释放资源。标准模式只注册认证、课程和项目的常规入口。演示登录、运行、门禁和文档路由仅对演示模式开放。
+
+| 位置（相对 `backend/`） | 维护范围 |
+| --- | --- |
+| `app/core/`、`app/db/` | 环境与安全、错误处理、请求中间件，以及连接池与演示数据。应用和 Alembic 共用 `app.db.engine.database` |
+| `app/common/` | UTC 时间、严格输入模型基类、幂等键校验与摘要。只放跨模块共享的基础规则 |
+| `app/modules/auth/`、`courses/`、`projects/` | 会话、课程可见范围、项目成员与立项。项目权限查询由 `projects/repository.py` 提供 |
+| `app/modules/runs/`、`requirements/`、`planning/` | 运行入口根据请求模型分派到需求或规划服务。各自维护输入结构、业务规则和数据查询 |
+| `app/modules/gates/`、`documents/` | 校验待决版本并确认或驳回，按项目授权读取正式文档。规划确认交由规划服务在同一事务中派发 |
+| `app/agents/`、`app/integrations/llm/` | 前者组织后台任务、需求生成与复核，后者负责模型请求、响应解析和计量。样例规则不依赖外部模型 |
+| `local.py`、`migrations/` | 本地启动与回归入口、Alembic 迁移。启动命令、配置文件位置与已发布迁移版本保持不变 |
+
+有 HTTP 入口的模块通过 `router.py` 返回 `APIRouter`。按需使用 `schemas.py` 定义数据模型、`rules.py` 执行纯规则、`service.py` 组织业务操作、`repository.py` 复用查询。需求和规划共享运行入口，避免重复注册同一路径。新增依赖须检查导入环，包括函数内部导入。
+
+需要事务的已登录请求通过 [auth.transaction](../../backend/app/modules/auth/service.py) 取得连接和当前用户。写命令指定 `write=True`，在同一事务中检查会话、CSRF、项目权限和版本，并提交业务数据、回执与审计。服务与查询函数复用传入的连接，不自行提交。登录在计算密码散列前释放连接，建立会话前重新核对账号。模型任务在排队事务提交后才调度，网络调用期间不持有数据库连接。
+
 ### 后端专项约定
 
 | 改动位置 | 实施时的检查点 |

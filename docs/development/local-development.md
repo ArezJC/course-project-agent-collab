@@ -121,7 +121,9 @@ uv run --directory backend --frozen python local.py demo --deepseek
 
 ### 验证和开发服务器
 
-已安装依赖后，依次运行前端测试、类型检查与生产构建、后端完整测试。
+<a id="backend-regression"></a>
+
+已安装依赖后，在仓库根目录依次运行前端测试、类型检查与生产构建、后端完整测试。
 
 ~~~sh
 npm --prefix frontend test
@@ -131,7 +133,9 @@ uv run --directory backend --frozen python local.py check
 
 `check` 在独立的 `APP_ENV=test`、名称以 `_test` 结尾的 MySQL 空库执行 Alembic 和 pytest，不连接正在演示的库。初始迁移为 `0001_foundation`，`0002_requirement_runs` 增加样例追问记录，`0003_srs` 增加草案与正式文档，`0004_model_usage` 增加模型作业及计量，`0005_planning` 增加成员容量和计划派发。前端构建包含 vue-tsc 类型检查。图册内的 U01 明暗两张图片为登录页校园插图的来源，构建时需保留该目录。
 
-仅检查启动器时可运行 `uv run --directory backend --frozen python -m pytest -q tests/test_local.py`。这些单元测试模拟 Docker 调用，不能替代真实 MySQL 验证。
+只运行单元测试时使用 `uv run --directory backend --frozen python -m pytest -q tests/unit`。其中 `tests/unit/test_local.py` 模拟 Docker 调用，`test_architecture.py` 检查应用导入环和标准、演示两种模式的路由契约。单元测试不会创建 MySQL 实例。
+
+完整回归使用上面的 `local.py check`，同时运行 `tests/unit/` 和 `tests/integration/`。集成测试的隔离库检查和应用 fixture 位于 `tests/integration/conftest.py`，公共请求与样例准备函数位于 `tests/helpers.py`。跨进程用例通过 `tests.integration.test_srs_restart` 启动新解释器。不要把集成测试指向个人数据库。
 
 前端热更新可在两个终端分别运行 `uv run --directory backend --frozen python local.py api` 和 `npm --prefix frontend run dev`，浏览器访问 [Vite 开发地址](http://127.0.0.1:5173/)。改端口时将后端的 `--port` 与前端环境变量 `API_PORT` 对齐，将后端的 `--web-port` 与 Vite 的 `--port` 对齐。并行演示请用独立浏览器配置文件，避免同一主机不同端口共享 Cookie。
 

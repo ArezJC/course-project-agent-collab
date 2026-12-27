@@ -1,0 +1,45 @@
+"""为 API 错误提供统一的错误码和请求编号。"""
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteError
+
+MESSAGES = {
+    "INVALID_LOGIN": "账号或密码不正确", "LOGIN_REQUIRED": "请重新登录",
+    "NOT_FOUND": "资源不存在或不可见", "CSRF_FAILED": "请刷新页面后重试",
+    "ORIGIN_DENIED": "请求来源无效", "INVALID_INPUT": "请检查输入内容",
+    "CREATE_FORBIDDEN": "当前账号无立项权限", "INVALID_IDEMPOTENCY_KEY": "请提供有效请求键",
+    "IDEMPOTENCY_MISMATCH": "该请求键已用于其他内容", "UNAVAILABLE": "服务暂时不可用",
+    "UNSUPPORTED_MEDIA_TYPE": "请求正文请使用 application/json",
+    "INVALID_JSON": "请求正文不是有效的 JSON",
+    "LEADER_REQUIRED": "只有当前组长可以处理需求追问",
+    "STAGE_CONFLICT": "项目已离开需求分析阶段",
+    "RUN_CONFLICT": "问题已更新，请读取最新进度",
+    "DRAFT_VERSION_CONFLICT": "草案版本已变化，请刷新后再操作",
+    "INCOMPLETE_DRAFT": "草案未通过完整复核",
+    "SENSITIVE_INPUT": "请去除可能的凭据",
+    "INPUT_LIMIT": "请缩短模型输入",
+    "MODEL_SCOPE": "真实模型授权范围或运行模式不匹配",
+    "PLAN_CHANGED": "成员、容量或期限已变化，请重新复核",
+    "SRS_REQUIRED": "请先锁定包含验收条目的需求",
+    "NO_CHANGE": "请先修改草案内容",
+}
+
+
+def failure(request: Request, status: int, code: str) -> JSONResponse:
+    return JSONResponse({"code": code, "message": MESSAGES.get(code, "请求未完成"),
+                         "request_id": request.state.rid, "details": {}}, status_code=status)
+
+
+def register_handlers(app: FastAPI) -> None:
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if any(error["type"] == "json_invalid" for error in exc.errors()):
+            return failure(request, 400, "INVALID_JSON")
+        return failure(request, 422, "INVALID_INPUT")
+
+    @app.exception_handler(StarletteError)
+    async def denied(request: Request, exc: StarletteError) -> JSONResponse:
+        code = exc.detail if exc.detail in MESSAGES else (
+            "NOT_FOUND" if exc.status_code == 404 else "REQUEST_FAILED")
+        return failure(request, exc.status_code, code)

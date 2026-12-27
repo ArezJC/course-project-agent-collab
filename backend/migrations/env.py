@@ -1,6 +1,6 @@
 from alembic import context
 
-from app.config import database
+from app.db.engine import database
 
 
 engine = database()

@@ -1,0 +1,42 @@
+"""演示模式下的需求、规划运行与草案修订。"""
+from fastapi import APIRouter, BackgroundTasks, Request
+from sqlalchemy import Engine
+
+from app.agents import runtime
+from app.integrations.llm.provider import Provider
+from app.modules.auth import service as auth
+from app.modules.planning.schemas import GeneratePlan
+from app.modules.requirements.schemas import GenerateSRS, Revision
+from app.modules.runs import service
+
+
+def create_router(engine: Engine, cfg: Provider | None) -> APIRouter:
+    router = APIRouter()
+
+    def submit_run(project_id, body, request, tasks, gate_id=None):
+        request.state.project_id = project_id
+        with auth.transaction(engine, request, write=True) as (conn, user):
+            receipt = service.submit(conn, user, project_id, body,
+                                     request.headers.get("idempotency-key"), cfg, gate_id)
+        # 先提交排队回执，再将运行编号交给后台任务。
+        if receipt["status"] == "QUEUED":
+            tasks.add_task(runtime.run, engine, receipt["run_id"], cfg)
+        return receipt
+
+    @router.post("/api/projects/{project_id}/agent-runs", status_code=202)
+    def generate(project_id: int, body: GenerateSRS | GeneratePlan, request: Request,
+                 tasks: BackgroundTasks):
+        return submit_run(project_id, body, request, tasks)
+
+    @router.get("/api/projects/{project_id}/agent-runs/{run_id}")
+    def read_run(project_id: int, run_id: int, request: Request):
+        request.state.project_id = project_id
+        with auth.transaction(engine, request) as (conn, user):
+            return service.read(conn, user, project_id, run_id)
+
+    @router.post("/api/projects/{project_id}/gates/{gate_id}/revisions", status_code=202)
+    def revise(project_id: int, gate_id: int, body: Revision, request: Request,
+               tasks: BackgroundTasks):
+        return submit_run(project_id, body, request, tasks, gate_id)
+
+    return router

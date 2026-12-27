@@ -12,10 +12,10 @@ import pymysql
 import uvicorn
 from fastapi.staticfiles import StaticFiles
 
-from app import local_env
-from app.config import database
+from app.core import local_env
+from app.db.engine import database
+from app.db.seed import seed
 from app.main import create_app
-from app.seed import seed
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT.parent / "frontend" / "dist"
