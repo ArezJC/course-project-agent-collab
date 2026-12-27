@@ -13,7 +13,7 @@
 | 智能体 | 一个真实模型适配器、Pydantic 结构校验、LangGraph 局部复核图、SSE | 角色配置按版本固定。业务库恢复待决，图只编排生成和复核。样例与实测分开 |
 | 对象存储 | RustFS，后端通过 S3 兼容接口读写私有桶 | 原件和快照按版本独立保存，导出副本可重建。需单独管理服务凭据、持久卷、容量和备份。 |
 | 代码、文件与调度 | Git CLI、python-docx、PyMuPDF、APScheduler | 受限后台进程按项目和绑定隔离取件，解析 DOCX/PDF，规则巡检。P1 增加第二平台、回调及 Word 导出 |
-| 本机开发 | Windows 应用进程 + WSL 2 中的非 root Podman MySQL | 热更新与调试在 Windows，复用本机 MySQL 镜像。代价是多一段本地转发，性能验收另用目标部署。保留 Docker Compose 作为 NFR-04 的验收路径。 |
+| 本机开发 | Arch Linux 应用进程 + 本机 Docker Engine 的 MySQL 8.4 | 前后端在主机热更新与调试，每次运行使用独立临时容器和随机回环端口。性能验收另用目标部署。保留 Docker Compose 作为 NFR-04 的验收路径。 |
 | 验证 | node:test、vue-tsc、Vite build、pytest、TestClient、真实 MySQL、RustFS 与 HTTP 烟测 | 单元测试定位分支，真实数据库检查约束和事务，浏览器另验交互。用例、环境和未跑项分开记录。 |
 
 实施前根据 [RustFS 官方部署说明](https://github.com/rustfs/rustfs)核对镜像来源、容器运行身份与挂载权限。通过 S3 兼容接口实测私有桶的对象写入、元数据查询和读回，校验文件大小和 SHA-256。步骤 0 不依赖 RustFS。

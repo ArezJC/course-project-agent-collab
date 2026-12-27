@@ -11,36 +11,56 @@ git fetch origin
 git worktree add -b codex/laptop-srs ../cpac-laptop-srs origin/main
 ~~~
 
-复验示例用 PowerShell。按 [16](./16-ai-collaboration.md) 核实候选来源，缺少提交标待复验，不能直接拿 origin/main 代验。
+复验前按 [16](./16-ai-collaboration.md) 核实候选来源。下面的命令在子 shell 中执行，缺少提交时标待复验，不能直接拿 origin/main 代验。
 
-~~~powershell
-$candidate = Read-Host '输入已核实的完整候选 SHA'
-if ($candidate -notmatch '^[0-9a-f]{40}$') { throw '请核对本仓库完整提交号' }
-$resolved = git rev-parse --verify "$candidate^{commit}"
-if ($LASTEXITCODE -ne 0 -or $resolved -ne $candidate) { throw '候选不可用' }
-git worktree add -b codex/desktop-qa ../cpac-desktop-qa $candidate
-if ($LASTEXITCODE -ne 0) { throw '工作树未建成' }
-git -C ../cpac-desktop-qa rev-parse HEAD
-git -C ../cpac-desktop-qa status --porcelain=v1 --untracked-files=all
+~~~sh
+(
+  set -eu
+  printf '%s' '输入已核实的完整候选 SHA > '
+  IFS= read -r candidate
+  [ "${#candidate}" -eq 40 ] || exit 1
+  printf '%s\n' "$candidate" | grep -Eq '^[0-9a-f]{40}$' || exit 1
+  resolved=$(git rev-parse --verify "$candidate^{commit}")
+  [ "$resolved" = "$candidate" ] || exit 1
+  git worktree add -b codex/desktop-qa ../cpac-desktop-qa "$candidate"
+  git -C ../cpac-desktop-qa rev-parse HEAD
+  git -C ../cpac-desktop-qa status --porcelain=v1 --untracked-files=all
+)
 ~~~
 
 若电脑各自独立，分别克隆，再按需要建立各自工作树即可。若在同一台电脑并行，将对应工作树分别在本地 Codex 中打开，不要让两个任务写同一个目录。用 `git worktree list` 看本机分工；用 `git status --short` 和 `git branch --show-current` 核对每个工作项。共享接口、迁移、配置文件指定单一负责人，其他工作在不同文件推进。
 
 ## 2. 实现阶段的环境隔离
 
-Windows 日常开发在 WSL 2 中使用 Podman 运行独立 MySQL 实例。整栈验收计划使用 Docker Compose。工作树之间分开配置、项目名、卷、临时库和回环端口。从步骤 3 的文件联调开始，每个环境另备独立 RustFS 实例、私有桶、凭据与持久卷。步骤 0 启动器不创建 RustFS。禁止复用个人数据库、存储桶或覆盖其他实例。验收要求见[恢复演练](./19-verification-ops.md)。
+Arch Linux 本地运行前后端进程，使用 Docker Engine 启动独立的 MySQL 实例。整栈验收计划使用 Docker Compose。工作树之间分开配置、项目名、卷、临时库和回环端口。从步骤 3 的文件联调开始，每个环境另备独立 RustFS 实例、私有桶、凭据与持久卷。步骤 0 启动器不创建 RustFS。禁止复用个人数据库、存储桶或覆盖其他实例。验收要求见[恢复演练](./19-verification-ops.md)。
 
 ## Stage 0
 
+### Arch Linux 环境准备
+
+在仓库根目录运行以下命令。需要 Node.js 24、npm、uv、Python 3.12 和本机 Docker Engine。先检查已安装版本，缺少的系统软件若在 Arch 官方仓库中提供，使用 pacman 按默认路径安装。步骤 0 无需启动整套 Compose 服务。
+
+~~~sh
+node --version
+npm --version
+uv --version
+uv python find 3.12
+systemctl is-active docker.service
+docker --host unix:///var/run/docker.sock version
+~~~
+
+启动器固定使用本机 `/var/run/docker.sock`。若服务未启动，可执行 `sudo systemctl start docker.service`。若遇到权限错误，先检查 `id -nG`。经主机管理员授权后，可用 `sudo usermod -aG docker "$USER"` 加入已有的 docker 组，重新登录并重启开发工具后再检查服务端版本。`newgrp docker` 仅对新 shell 及其子进程生效。[Docker 组拥有主机 root 级权限](https://docs.docker.com/engine/install/linux-postinstall/)，不要将套接字开放给所有用户。
+
+启动器只使用本机已有镜像。先运行 `docker --host unix:///var/run/docker.sock image inspect mysql:8.4 --format '{{.Id}}'`。仅当镜像缺失时执行 `docker --host unix:///var/run/docker.sock pull docker.io/library/mysql:8.4`，再核实镜像。
+
 ### 构建与演示
 
-在仓库根目录使用 PowerShell。准备 Node 24、uv、Python 3.12、WSL 2 中非 root 的 Podman 和本地镜像 `docker.io/library/mysql:8.4`。默认发行版为 Arch，其他发行版可通过当前终端的 `WSL_DISTRO` 指定。逐条检查退出码。首次安装按锁文件获取依赖。
+首次安装或迁移到 Linux 时按锁文件重建各工作树的依赖。跨平台迁移时不要复用 Windows 的 `backend/.venv` 或 `frontend/node_modules`。先核实并移出旧环境，保留本地配置和数据。逐条检查退出码。
 
-~~~powershell
-wsl.exe -d Arch --exec podman image exists docker.io/library/mysql:8.4
-npm.cmd --prefix frontend ci --no-audit --no-fund
-npm.cmd --prefix frontend run build
-uv sync --directory backend --locked
+~~~sh
+npm --prefix frontend ci --no-audit --no-fund
+npm --prefix frontend run build
+uv sync --directory backend --locked --python 3.12
 uv run --directory backend --frozen python local.py demo
 ~~~
 
@@ -54,13 +74,18 @@ uv run --directory backend --frozen python local.py demo
 
 ### 验证和开发服务器
 
-~~~powershell
-npm.cmd --prefix frontend test
+已安装依赖后，依次运行前端测试、类型检查与生产构建、后端完整测试。
+
+~~~sh
+npm --prefix frontend test
+npm --prefix frontend run build
 uv run --directory backend --frozen python local.py check
 ~~~
 
 `check` 在独立的 `APP_ENV=test`、名称以 `_test` 结尾的 MySQL 空库执行 Alembic 和 pytest，不连接正在演示的库。首次迁移为 `0001_foundation`，没有旧业务版本需要升级。前端构建包含 vue-tsc 类型检查。图册内的 U01 明暗两张图片为登录页校园插图的来源，构建时需保留该目录。
 
-前端热更新可在两个终端分别运行 `uv run --directory backend --frozen python local.py api` 和 `npm.cmd --prefix frontend run dev`，浏览器访问 [Vite 开发地址](http://127.0.0.1:5173/)。改端口时将后端的 `--port` 与前端环境变量 `API_PORT` 对齐，将后端的 `--web-port` 与 Vite 的 `--port` 对齐。并行演示请用独立浏览器配置文件，避免同一主机不同端口共享 Cookie。
+仅检查启动器时可运行 `uv run --directory backend --frozen python -m pytest -q tests/test_local.py`。这些单元测试模拟 Docker 调用，不能替代真实 MySQL 验证。
+
+前端热更新可在两个终端分别运行 `uv run --directory backend --frozen python local.py api` 和 `npm --prefix frontend run dev`，浏览器访问 [Vite 开发地址](http://127.0.0.1:5173/)。改端口时将后端的 `--port` 与前端环境变量 `API_PORT` 对齐，将后端的 `--web-port` 与 Vite 的 `--port` 对齐。并行演示请用独立浏览器配置文件，避免同一主机不同端口共享 Cookie。
 
 标准服务入口为 `backend` 下的 `uv run --frozen uvicorn app.main:create_app --factory --no-access-log`。运行和 Alembic 通过环境变量读取 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`，主机和端口默认为 127.0.0.1 和 3306。使用专属空库和迁移账号执行 `uv run --frozen alembic upgrade head`，运行账号单独配置。标准模式设置 `APP_MODE=standard`、`APP_ORIGIN` 为完整 HTTPS 来源（不带尾部斜杠）。不注册演示登录路由，不接受演示账号。标准部署需另行配置同源代理、TLS 和独立账号。步骤 0 未提供正式账户管理、生产部署或恢复验收。

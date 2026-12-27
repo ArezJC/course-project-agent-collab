@@ -18,39 +18,47 @@ from app.seed import seed
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT.parent / "frontend" / "dist"
+MYSQL_IMAGE = "docker.io/library/mysql:8.4"
 
 
-def podman(*args, extra=None):
-    command = ["podman", *args]
+def docker(*args, extra=None):
+    # 固定使用本机 Docker，避免开发者的远程 context 接收测试凭据或清理命令。
+    command = ["docker", "--host", "unix:///var/run/docker.sock", *args]
     env = os.environ.copy()
-    if sys.platform == "win32":
-        command = ["wsl.exe", "-d", os.getenv("WSL_DISTRO", "Arch"), "--exec", *command]
-        if extra:
-            env["WSLENV"] = ":".join(filter(None, [env.get("WSLENV"), *extra]))
-    return subprocess.check_output(command, env={**env, **(extra or {})}, text=True).strip()
+    for key in ("DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_TLS"):
+        env.pop(key, None)
+    try:
+        return subprocess.check_output(command, env={**env, **(extra or {})}, text=True).strip()
+    except FileNotFoundError:
+        raise SystemExit("找不到 docker，请先安装 Docker 并启动 docker.service。") from None
+    except subprocess.CalledProcessError:
+        hint = ""
+        if args[0] == "create":
+            hint = f"请检查本机 Docker 服务、当前会话的套接字权限及镜像 {MYSQL_IMAGE}。"
+        raise SystemExit(f"docker {args[0]} 失败。{hint}") from None
 
 
-def start_db(test):
+def create_db(test):
     suffix = secrets.token_hex(6)
     name = "cpac-p0-" + suffix
-    print("Isolated MySQL:", name, flush=True)
     db_name = "cpac_demo_" + suffix + ("_test" if test else "")
     env = {"MYSQL_DATABASE": db_name, "MYSQL_USER": "cpac",
            "MYSQL_PASSWORD": secrets.token_hex(24), "MYSQL_ROOT_PASSWORD": secrets.token_hex(24)}
     os.environ.update(DB_HOST="127.0.0.1", DB_NAME=env["MYSQL_DATABASE"], DB_USER=env["MYSQL_USER"],
                       DB_PASSWORD=env["MYSQL_PASSWORD"], APP_MODE="demo",
                       APP_ENV="test" if test else "development")
-    cid = podman("run", "-d", "--pull=never", "--name", name,
+    cid = docker("create", "--pull=never", "--name", name,
                  "--tmpfs", "/var/lib/mysql:rw,size=768m", "-p", "127.0.0.1::3306",
-                 *[arg for k in env for arg in ("--env", k)], "docker.io/library/mysql:8.4",
+                 *[arg for k in env for arg in ("--env", k)], MYSQL_IMAGE,
                  extra=env)
     if not re.fullmatch("[a-f0-9]{64}", cid):
         raise RuntimeError("未取得容器 ID")
+    print("Isolated MySQL:", name, flush=True)
     return cid
 
 
 def prepare(cid):
-    addr = podman("port", cid, "3306/tcp")
+    addr = docker("port", cid, "3306/tcp")
     if not re.fullmatch(r"127\.0\.0\.1:\d+", addr):
         raise RuntimeError("MySQL 端口映射不符合本地隔离要求")
     os.environ["DB_PORT"] = addr.split(":")[1]
@@ -86,8 +94,9 @@ def main():
     os.environ["APP_ORIGIN"] = f"http://127.0.0.1:{origin_port}"
     if args.action == "check":
         os.environ["DEMO_PASSWORD"] = secrets.token_urlsafe(24)
-    cid = start_db(args.action == "check")
+    cid = create_db(args.action == "check")
     try:
+        docker("start", cid)
         prepare(cid)
         if args.action == "check":
             subprocess.run([sys.executable, "-m", "pytest", "-q", "-rs"], cwd=ROOT, check=True)
@@ -97,7 +106,7 @@ def main():
                 app.mount("/", StaticFiles(directory=DIST, html=True))
             uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
     finally:
-        podman("rm", "--force", "--volumes", cid)
+        docker("rm", "--force", "--volumes", cid)
         print("Temporary MySQL removed", flush=True)
 
 

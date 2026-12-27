@@ -70,20 +70,20 @@ git diff --cached --stat
 
 ### 候选冻结与复验
 
-未提交差异只供自查。集成提供完整基线、契约与候选提交，QA 按[独立工作树示例](./local-development.md)检出。下列 PowerShell 变量取自核实后的交接材料。逐条检查退出码。
+未提交差异只供自查。集成提供完整基线、契约与候选提交，QA 按[独立工作树示例](./local-development.md)检出。下列 shell 变量取自核实后的交接材料。逐条检查退出码。
 
-~~~powershell
+~~~sh
 git rev-parse HEAD
 git status --porcelain=v1 --untracked-files=all
-git merge-base --is-ancestor $base $candidate
-git merge-base --is-ancestor $contract $candidate
-git diff --name-status $base $candidate
-git diff $base $candidate
+git merge-base --is-ancestor "$base" "$candidate"
+git merge-base --is-ancestor "$contract" "$candidate"
+git diff --name-status "$base" "$candidate"
+git diff "$base" "$candidate"
 ~~~
 
 HEAD 必须等于候选，状态输出为空，两个祖先检查均成功。再核实实际契约文件未被意外覆盖。缺对象、分叉、范围外差异或工作树不干净时保留现场，由集成重新核定基线与候选。不得用本机最新提交、主分支或未同步的补丁代替。
 
-QA 补测试用独立分支，集成纳入后冻结新候选再验。交接后以 `git diff $candidate $final` 核对增量。仅新增复验记录且不改变行为、规范和预期时，审核人可记录路径和理由沿用原证据。其他变化包括设计、契约、验收口径、模型模板、实现、配置、测试或依赖，均须重新冻结并复验受影响范围，记录回归选择。失败转返工，缺独立证据不标完成、不合并。
+QA 补测试用独立分支，集成纳入后冻结新候选再验。交接后以 `git diff "$candidate" "$final"` 核对增量。仅新增复验记录且不改变行为、规范和预期时，审核人可记录路径和理由沿用原证据。其他变化包括设计、契约、验收口径、模型模板、实现、配置、测试或依赖，均须重新冻结并复验受影响范围，记录回归选择。失败转返工，缺独立证据不标完成、不合并。
 
 ## 4. 并行示例，未派工
 

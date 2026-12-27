@@ -19,6 +19,15 @@
 
 早期切片可用虚构成员与隔离测试数据验证服务逻辑。步骤 4 后重新按真实会话走全链。最终按[完整矩阵](./05-acceptance.md)检查，表中仅列主要用例。P2 扩展不阻塞答辩。
 
+## Arch Linux 与 Docker 本地迁移
+
+2026-12-27（UTC+8），Codex 在 `course-project-agent-collab` 工作树的 `codex/arch-docker` 分支自查。基线与上游契约为 `802a7e7f8d566a5868c904522a7d65dd70acbf3b`，含本次未提交差异。范围为步骤 0 的本地启动和验证，关联 FR-01、02、05、06、14，NFR-03 及 TC-01、12.A、16、18 的已实现部分。未修改业务接口、数据迁移、锁文件或验收口径。
+
+- 修复 6 个附加工作树的 Git 路径，核实 7 个工作树的行尾差异并统一为 LF。增加 `.gitattributes`，更新 `backend/local.py`、启动器测试、工程约定和[本地运行步骤](./local-development.md#stage-0)。开发工具使用 Node 24.24.0、npm 11.21.3、Python 3.12.16、uv 0.14.0 和 Docker CLI 29.10.2。
+- 在当前工作树按锁文件运行 npm ci 和 uv sync。前端测试 3/3、类型检查、Vite 构建及静态文件回环 HTTP 检查通过。Alembic 仅有 `0001_foundation` 一个 head。pytest 收集到 23 项，单独执行的 6 项启动器单元测试通过，使用模拟 Docker 调用。
+- 首次运行 `uv run --directory backend --frozen python local.py check` 时，本地 Docker 套接字权限不足，命令退出 1，未创建容器。
+- 当日 18:06（UTC+8）复测时，当前会话的 docker 组权限已生效。按需启动本机 Docker Engine 29.10.2，使用已有的 MySQL 8.4.13 镜像（`mysql@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea`）。重跑上述命令，空库迁移至 `0001_foundation`，17 项真库测试和 6 项启动器单元测试全部通过，无跳过，退出 0。Starlette 测试客户端有 1 条 AnyIO 别名弃用警告。临时 MySQL 容器已移除。前端 3/3、类型检查和临时目录生产构建复测通过。以上为开发自查，独立 QA 和审核待安排。
+
 ## CR-011 文档交接
 
 2026-12-24（UTC+8），Codex 在 `course-project-agent-collab` 工作树、`codex/cr-009-admin-docs` 分支修订任务书和项目文档。起点为 `a7959cbe8cd58223346f3053c20512a8746bc076` 加本地 H2.2 文档差异。按 [CR-011](./00-decisions.md#cr-011) 更新 FR-06、10、12，NFR-03、04 和 TC-07、08、14、17、21、22。
