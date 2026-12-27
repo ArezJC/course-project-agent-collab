@@ -9,6 +9,7 @@ dependencies = [
   "pymysql[rsa]>=1.1.1,<2",
   "alembic>=1.16.1,<2",
   "pydantic>=2.11.5,<3",
+  "boto3>=1.38,<2",
 ]
 
 [dependency-groups]

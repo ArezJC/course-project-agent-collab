@@ -12,7 +12,7 @@ MESSAGES = {
     "IDEMPOTENCY_MISMATCH": "该请求键已用于其他内容", "UNAVAILABLE": "服务暂时不可用",
     "UNSUPPORTED_MEDIA_TYPE": "请求正文请使用 application/json",
     "INVALID_JSON": "请求正文不是有效的 JSON",
-    "LEADER_REQUIRED": "只有当前组长可以处理需求追问",
+    "LEADER_REQUIRED": "只有当前组长可以执行此操作",
     "STAGE_CONFLICT": "项目已离开需求分析阶段",
     "RUN_CONFLICT": "问题已更新，请读取最新进度",
     "DRAFT_VERSION_CONFLICT": "草案版本已变化，请刷新后再操作",
@@ -22,6 +22,14 @@ MESSAGES = {
     "MODEL_SCOPE": "真实模型授权范围或运行模式不匹配",
     "PLAN_CHANGED": "成员、容量或期限已变化，请重新复核",
     "SRS_REQUIRED": "请先锁定包含验收条目的需求",
+    "REPOSITORY_DENIED": "该关联未获授权或已过期",
+    "REMOTE_UNAVAILABLE": "无法验证仓库只读权限或读取分支",
+    "VERSION_CONFLICT": "仓库绑定已变化，请刷新后重新确认",
+    "PRECONDITION_REQUIRED": "缺少绑定版本条件",
+    "BINDING_CHANGED": "请重新核对仓库绑定和版本",
+    "CAPTURE_IN_PROGRESS": "项目已有取件作业",
+    "EVIDENCE_MISMATCH": "快照缺失或完整性校验失败，无法核验",
+    "ARCHIVED": "归档项目只读",
     "NO_CHANGE": "请先修改草案内容",
 }
 

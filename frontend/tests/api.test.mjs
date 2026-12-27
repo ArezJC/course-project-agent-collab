@@ -185,3 +185,29 @@ test("派发回执必须对应当前草案和开发阶段",()=>{
     assert.equal(api.planDecision({...receipt,...patch}),false)
   }
 })
+
+test("只接受完整 Git SHA、只读绑定和可复核的成功快照",()=>{
+  const sha="a".repeat(40)
+  const refs={version:1,default_branch:"main",heads:{main:sha}}
+  assert.ok(api.refs(refs))
+  assert.ok(!api.refs({...refs,heads:{main:sha.slice(0,8)}}))
+  const binding={repository:"demo/repo",read_only:true,version:1,default_branch:"main",
+    resource_etag:'"repository-1-1"',platform:"GITHUB"}
+  const job={job_id:1,binding_version:1,branch:"main",sha,status:"SUCCEEDED",error_code:null,
+    sha256:"b".repeat(64),size_bytes:100}
+  const row={target:null,binding,jobs:[job]}
+  assert.ok(api.repository(row))
+  assert.ok(!api.repository({...row,binding:{...binding,read_only:false}}))
+  assert.ok(!api.repository({...row,jobs:[{...job,sha256:null}]}))
+})
+
+test("新绑定、换绑与解除使用不同的条件头",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async ()=>new Response(null,{status:204}))
+  for(const [method,etag] of [["PUT","*"],["PUT",'"repository-1-1"'],["DELETE",'"repository-1-2"']]){
+    await api.request("/api/projects/1/repository",api.empty,{method,etag,csrf:"demo"})
+    const init=mock.mock.calls.at(-1).arguments[1]
+    assert.equal(init.method,method)
+    assert.equal(init.headers.get(etag==="*"?"If-None-Match":"If-Match"),etag)
+    assert.equal(init.headers.get("X-CSRF-Token"),"demo")
+  }
+})

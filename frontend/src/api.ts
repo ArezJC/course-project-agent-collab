@@ -22,7 +22,7 @@ export type Detail = Project & {
   requirement_run_id?:number|null
   planning?:Planning|null
 }
-const events=["PLAN_CREATED","PLAN_REVISED","PLAN_ACCEPTED","PLAN_REJECTED","PROJECT_CREATED","REQUIREMENT_STARTED","REQUIREMENT_ANSWERED",
+const events=["REPOSITORY_BOUND","REPOSITORY_REVOKED","SNAPSHOT_VERIFIED","PLAN_CREATED","PLAN_REVISED","PLAN_ACCEPTED","PLAN_REJECTED","PROJECT_CREATED","REQUIREMENT_STARTED","REQUIREMENT_ANSWERED",
   "SRS_REVISED","SRS_REJECTED","SRS_ACCEPTED"] as const
 export type Item={id:string,kind:string,text:string,related_ids:string[]}
 type Spec={title:string,scope:string,items:Item[],missing_questions:[]}
@@ -170,7 +170,7 @@ export class ApiError extends Error {
 
 export const requestId = (error:unknown) => error instanceof ApiError ? error.requestId : ""
 
-type Write = {body?:object, csrf?:string, key?:string}
+type Write = {body?:object, csrf?:string, key?:string,method?:"PUT"|"DELETE",etag?:string}
 export async function request<T>(path:string, valid:(v:unknown)=>v is T, write?:Write):Promise<T> {
   if (!/^\/api\/[a-zA-Z0-9_/?=&-]+$/.test(path)) throw new Error("Invalid endpoint")
   const headers = new Headers()
@@ -178,11 +178,12 @@ export async function request<T>(path:string, valid:(v:unknown)=>v is T, write?:
     headers.set("X-Requested-With","cpac")
     if(write.body) headers.set("Content-Type","application/json")
     if(write.csrf) headers.set("X-CSRF-Token",write.csrf)
+    if(write.etag) headers.set(write.etag==="*" ? "If-None-Match":"If-Match",write.etag)
     if(write.key) headers.set("Idempotency-Key",write.key)
   }
   const response = await fetch(path, {
-    headers, method:write ? "POST":"GET", credentials:"same-origin", redirect:"error",
-    body:JSON.stringify(write?.body), signal:AbortSignal.timeout(15000),
+    headers, method:write ? write.method ?? "POST":"GET", credentials:"same-origin", redirect:"error",
+    body:JSON.stringify(write?.body), signal:AbortSignal.timeout(path.includes("/repository") ? 35000 : 15000),
   })
   let rid=response.headers.get("X-Request-ID") ?? ""
   let data:unknown = null
@@ -333,3 +334,26 @@ export function planDecision(v:unknown):v is {gate_id:number,draft_version:numbe
     ((v.decision==="ACCEPT" && v.stage==="DEVELOPMENT" && v.plan_version===v.draft_version && id(v.task_count)) ||
      (v.decision==="REJECT" && v.stage==="DESIGN_PLANNING"))
 }
+
+type SnapshotJob={job_id:number,binding_version:number,branch:string,sha:string,
+  status:"QUEUED"|"RUNNING"|"FAILED"|"STALE"|"SUCCEEDED",error_code:string|null,
+  sha256:string|null,size_bytes:number|null}
+export type Repository={target:string|null,binding:null|{
+  repository:string,version:number,resource_etag:string,default_branch:string,read_only:true
+},jobs:SnapshotJob[]}
+export type Refs={version:number,default_branch:string,heads:Record<string,string>}
+const gitSha=(v:unknown)=>typeof v==="string" && /^[a-f0-9]{40}$/.test(v)
+export const refs=(v:unknown):v is Refs=>record(v) && id(v.version) && record(v.heads) &&
+  typeof v.default_branch==="string" && gitSha(v.heads[v.default_branch]) && Object.values(v.heads).every(gitSha)
+export const grant=(v:unknown):v is {authorization_id:string}=>record(v) &&
+  typeof v.authorization_id==="string" && /^[0-9a-f]{32}$/.test(v.authorization_id)
+export const queued=(v:unknown):v is {job_id:number}=>record(v) && id(v.job_id)
+export const repository=(v:unknown):v is Repository=>record(v) && (v.target===null || nonempty(v.target)) &&
+  (v.binding===null || (record(v.binding) && v.binding.read_only===true && v.binding.platform==="GITHUB" &&
+    nonempty(v.binding.repository) && nonempty(v.binding.default_branch) && id(v.binding.version) &&
+    typeof v.binding.resource_etag==="string" && /^"repository-\d+-\d+"$/.test(v.binding.resource_etag))) &&
+  Array.isArray(v.jobs) && v.jobs.every(j=>record(j) && id(j.job_id) && id(j.binding_version) &&
+    nonempty(j.branch) && gitSha(j.sha) && typeof j.status==="string" && (j.status==="SUCCEEDED" ?
+      typeof j.sha256==="string" && /^[a-f0-9]{64}$/.test(j.sha256) && id(j.size_bytes) && j.error_code===null :
+      j.sha256===null && j.size_bytes===null && ((["RUNNING","QUEUED"].includes(j.status) && j.error_code===null)
+        || (["FAILED","STALE"].includes(j.status) && nonempty(j.error_code)))))

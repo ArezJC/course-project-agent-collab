@@ -2,6 +2,7 @@
 import { Document, Clock, User, Check, Lock } from "@element-plus/icons-vue"
 import { stages, type Detail, type OverviewData } from "./api"
 import RequirementQuestions from "./RequirementQuestions.vue"
+import RepositoryPanel from "./RepositoryPanel.vue"
 import PlanningPanel from "./PlanningPanel.vue"
 import SrsReview from "./SrsReview.vue"
 import { t, label, language } from "./ui"
@@ -9,6 +10,9 @@ import { t, label, language } from "./ui"
 defineProps<{project:OverviewData,csrf:string}>()
 defineEmits<{refresh:[],expired:[]}>()
 function activity(action:Detail["activity"][number]["action"]){
+  if(action==="REPOSITORY_BOUND") return t("已验证只读仓库","Read-only repository verified")
+  if(action==="REPOSITORY_REVOKED") return t("已解除仓库绑定","Repository unbound")
+  if(action==="SNAPSHOT_VERIFIED") return t("快照已存储并校验","Snapshot saved and verified")
   if(action==="PLAN_CREATED") return t("已生成规划草案","Plan drafted")
   if(action==="PLAN_REVISED") return t("已重新复核规划","Plan reviewed again")
   if(action==="PLAN_REJECTED") return t("已驳回规划","Plan rejected")
@@ -32,6 +36,8 @@ function activity(action:Detail["activity"][number]["action"]){
   <PlanningPanel v-if="project.planning" :project="project" :data="project.planning" :csrf="csrf"
     :key="[project.id,project.stage,project.planning.run?.run_id,project.planning.run?.gate_status].join('-')"
     @refresh="$emit('refresh')" @expired="$emit('expired')"/>
+  <RepositoryPanel v-if="project.actions.includes('VIEW_REPOSITORY')" :key="project.id" :pid="project.id"
+    :csrf="csrf" @expired="$emit('expired')" @refresh="$emit('refresh')"/>
   <div class="columns">
     <section class="card">
       <h2><Document/>{{t("初始需求","Initial requirements")}}</h2>

@@ -9,7 +9,8 @@ from app.modules.projects import repository, service
 from app.modules.projects.schemas import ProjectInput
 
 
-def create_router(engine: Engine, settings: Settings, cfg: Provider | None) -> APIRouter:
+def create_router(engine: Engine, settings: Settings, cfg: Provider | None,
+                  snapshot_project: int | None = None) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/projects")
@@ -20,7 +21,10 @@ def create_router(engine: Engine, settings: Settings, cfg: Provider | None) -> A
     @router.get("/api/projects/{project_id}")
     def get_project(project_id: int, request: Request):
         with auth.transaction(engine, request) as (conn, user):
-            return service.overview(conn, user, project_id, settings.demo, cfg)
+            detail = service.overview(conn, user, project_id, settings.demo, cfg)
+            if project_id == snapshot_project:
+                detail["actions"].append("VIEW_REPOSITORY")
+            return detail
 
     @router.get("/api/projects/{project_id}/members")
     def list_members(project_id: int, request: Request):

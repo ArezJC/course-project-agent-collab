@@ -20,9 +20,10 @@ def register_middleware(app: FastAPI, settings: Settings) -> None:
                 or request.headers.get("x-requested-with") != "cpac"
             ):
                 response = failure(request, 403, "ORIGIN_DENIED")
-            elif (request.method == "POST" and (
+            elif (request.method in ("POST", "PUT") and (
                   request.url.path in ("/api/auth/login", "/api/projects")
-                  or (settings.demo and request.url.path.endswith(("/agent-runs", "/decision", "/revisions"))))
+                  or (settings.demo and request.url.path.endswith(("/agent-runs", "/decision", "/revisions",
+                      "/repository", "/repository/authorizations", "/repository/captures"))))
                   and request.headers.get("content-type", "").partition(";")[0].strip().lower()
                   != "application/json"):
                 response = failure(request, 415, "UNSUPPORTED_MEDIA_TYPE")

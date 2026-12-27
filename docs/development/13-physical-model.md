@@ -53,3 +53,7 @@
 保留 0001～0004。project_members 增加 weekly_hours（项目内周容量，默认 8）、skills（技能数组，空值按无标签处理）。agent_runs 以 arch_planner 单独递增 input_revision，result 保留人员快照、阶段版本、需求版本、候选、各轮意见与阻断原因。workflow_gates 新增 PLAN 类型实例，沿用活动槽和裁决回执。
 
 plan_versions 以项目及候选版本为主键，同项目同一需求版最多一批。tasks 保存初始快照、任务号、期限（UTC 截止日末）、工时、可空成员及 TODO 状态。task_dependencies 对项目内两个任务建复合外键，SOFT 引用本次接口。task_requirements 以局部检查编号绑定冻结条目与贡献。documents.version 沿用所属需求版本，新增 plan_version 关联计划，查询架构和 WBS 时返回实际计划版本。派发与以上写入、阶段变化、审计、回执使用同一事务。
+
+## 0006_snapshots · 本地验证材料
+
+在 0005_planning 后增加四表。repository_grants 将短时授权关联到项目、申请人、仓库和成员版本。repository_bindings 以项目和递增版本保存不可覆盖的授权及解绑历史。snapshot_jobs 按项目、发起人和请求键唯一去重，生成列限制每项目一个在途验证作业，保留版本、SHA、租期与领取代次。verification_snapshots 用项目和作业复合外键登记私有对象、长度及 SHA-256。材料登记、成功状态和协作日志在同一事务提交。正式提交和验收轮次另按后续步骤实现。

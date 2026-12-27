@@ -18,11 +18,13 @@ from app.modules.documents import router as documents
 from app.modules.gates import router as gates
 from app.modules.projects import router as projects
 from app.modules.runs import router as runs
+from app.modules.snapshots import jobs, router as snapshots
+from app.modules.snapshots.bindings import Access
 
 log = logging.getLogger("uvicorn.error")
 
 
-def create_app() -> FastAPI:
+def create_app(*, access: Access | None = None) -> FastAPI:
     settings = Settings.load()
     cfg = Provider.load() if settings.demo else None
     engine = database()
@@ -31,6 +33,8 @@ def create_app() -> FastAPI:
         while True:
             try:
                 await asyncio.to_thread(runtime.expire, engine)
+                if access:
+                    await asyncio.to_thread(jobs.expire, engine)
             except Exception as exc:
                 log.error("model_watchdog_error=%s", type(exc).__name__)
             await asyncio.sleep(5)
@@ -53,8 +57,11 @@ def create_app() -> FastAPI:
     register_handlers(app)
     app.include_router(auth.create_router(engine, settings))
     app.include_router(courses.create_router(engine))
-    app.include_router(projects.create_router(engine, settings, cfg))
+    scope = access.project if settings.demo and access else None
+    app.include_router(projects.create_router(engine, settings, cfg, scope))
     if settings.demo:
+        if access:
+            app.include_router(snapshots.create_router(engine, access))
         app.include_router(runs.create_router(engine, cfg))
         app.include_router(gates.create_router(engine))
         app.include_router(documents.create_router(engine))

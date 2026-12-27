@@ -145,3 +145,21 @@ P 为 /api/projects/{project_id}。沿用会话、同源、CSRF 和 Idempotency-
 - 需求角色从冻结 ACCEPTANCE 条目独立分批，每批最多 8 项，演示上限 512 项、128 个任务。首稿先安排主场景，按意见补其余检查后至多复审一次。组长的编辑原样重审。结构错误如工时越界返回 422；可编辑问题如漏项、容量不足、错误成员或依赖环记录 NEEDS_HUMAN、result.errors 和条目意见，无待决。校验覆盖编号与引用，不评价自然语言语义。样例无模型调用预算或需续查的网络批次。
 - 通过后 GET P/gates 返回 PLAN 待决，教师仅摘要，组员不可读未确认稿。向 P/gates/{gate_id}/decision 提交 draft_version、decision（ACCEPT 或 REJECT，驳回附 feedback）。确认重校成员、冻结条目、轮次、批次、图和正文，过期或证据不全 409。成功返回阶段 DEVELOPMENT、plan_version 和 task_count。项目详情 planning.published 展示已派发快照，P/documents 可读 SRS、ARCHITECTURE、WBS。
 - 编辑时省略或只含空白的依赖 contract_ref 统一存为 null。硬依赖允许空值，软依赖缺契约时保留可修正的候选并标记 CONTRACT，不能创建待决。
+
+<a id="stage-3"></a>
+## P0 步骤 3 · 验证快照接口
+
+仅在[专用演示](./local-development.md#stage-3)启用。P 表示 `/api/projects/{pid}`。写操作沿用同源、会话、CSRF 和 JSON 校验。验证作业不创建正式提交、不启动审查、不推进阶段。
+
+| 请求 | 输入与结果 |
+| --- | --- |
+| GET P/repository | 项目成员或任课教师读取 binding 和最近 20 条 jobs。绑定存在时提供强 ETag。已获授权的组长另见 target |
+| POST P/repository/authorizations | platform 固定 GITHUB，repository 须精确匹配服务端授权。返回 5 分钟、一次性的 authorization_id，后一次申请替代前一次 |
+| PUT P/repository | 上述三字段。初次绑定或解绑后使用 If-None-Match 星号，换绑用 If-Match。验证部署身份、只读证明和默认分支成功返回 204 |
+| DELETE P/repository | If-Match 命中后解绑并停止在途作业，返回 204。缺条件 428，条件不符 412 |
+| GET P/repository/refs | 指定组长获取 version、default_branch 和 heads。无法证明只读返回 503 |
+| POST P/repository/captures | Idempotency-Key 和 binding_version、branch、sha。202 返回 job_id。同键异内容或另有作业在途返回 409 |
+| GET P/capture-jobs/{jid} | 查询本项目验证作业。成功带 sha256 和 size_bytes。STALE 重新选版，FAILED 显示固定原因 |
+| GET P/snapshots/{jid}/download | 按项目和作业号复核权限，服务端校验长度及摘要后下载。不可见 404，原件异常 409，服务故障 503 |
+
+该入口只接收预先登记的单仓授权。换绑验证使用同仓新版本，不接收客户端提供的 URL、凭据或存储定位符。页面上可解绑再绑定，接口也支持按强 ETag 换绑。

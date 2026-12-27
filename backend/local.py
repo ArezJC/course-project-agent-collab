@@ -1,5 +1,6 @@
 """从 backend 运行。临时 MySQL 只发布回环端口，退出清理本次实例。"""
 import argparse
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import re
@@ -15,7 +16,10 @@ from fastapi.staticfiles import StaticFiles
 from app.core import local_env
 from app.db.engine import database
 from app.db.seed import seed
+from app.db.local_storage import temporary_storage
+from app.integrations.github import GitHub
 from app.main import create_app
+from app.modules.snapshots.bindings import Access
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT.parent / "frontend" / "dist"
@@ -89,7 +93,14 @@ def main():
     parser.add_argument("--deepseek", action="store_true", help="本次演示使用 DeepSeek")
     parser.add_argument("--port", type=int, default=8010)
     parser.add_argument("--web-port", type=int, default=5173)
+    parser.add_argument("--github-fixture", metavar="OWNER/REPO",
+                        help="仅授权演示项目 1 的组长读取指定 GitHub 测试仓库")
     args = parser.parse_args()
+    source = None
+    if args.github_fixture:
+        if args.action not in ("api", "demo") or args.deepseek:
+            parser.error("仓库验证仅用于独立的本地演示")
+        source = GitHub(args.github_fixture, Path(os.environ.get("CPAC_DEPLOY_IDENTITY", "")))
     if args.deepseek and args.action not in ("demo", "api"):
         parser.error("--deepseek 仅用于 demo 或 api")
     try:
@@ -101,8 +112,10 @@ def main():
             values = local_env.parse(local_env.read_file(local_env.ENV_FILE) or "")
             print("backend/.env 密钥已保存" if values.get(local_env.KEY) else "backend/.env 尚未保存密钥")
             return
-        model = {} if args.action == "check" else local_env.load(
-            local_env.ENV_FILE, deepseek=args.deepseek)
+        if source or args.action == "check":
+            model = {"CPAC_MODEL_MODE": "SAMPLE"}
+        else:
+            model = local_env.load(local_env.ENV_FILE, deepseek=args.deepseek)
     except (ValueError, OSError) as exc:
         parser.error(str(exc) if isinstance(exc, ValueError) else "无法读写 backend/.env")
     if args.action == "demo" and not (DIST / "index.html").is_file():
@@ -113,6 +126,7 @@ def main():
     if args.action == "check":
         os.environ["CPAC_MODEL_MODE"] = "SAMPLE"
         os.environ["DEMO_PASSWORD"] = secrets.token_urlsafe(24)
+    stack = ExitStack()
     cid = create_db(args.action == "check")
     try:
         docker("start", cid)
@@ -122,14 +136,19 @@ def main():
         else:
             os.environ.update(model)
             try:
-                app = create_app()
+                access = (Access(1, 1, source, stack.enter_context(temporary_storage(docker)))
+                          if source else None)
+                app = create_app(access=access) if access else create_app()
             finally:
                 os.environ.pop(local_env.KEY, None)
             if args.action == "demo":
                 app.mount("/", StaticFiles(directory=DIST, html=True))
             uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
     finally:
-        docker("rm", "--force", "--volumes", cid)
+        try:
+            stack.close()
+        finally:
+            docker("rm", "--force", "--volumes", cid)
         print("Temporary MySQL removed", flush=True)
 
 

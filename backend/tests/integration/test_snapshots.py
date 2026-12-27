@@ -1,0 +1,190 @@
+"""Git 为不联网的本地对象，数据库和私有存储是真实临时实例。"""
+import hashlib
+import io
+from zipfile import ZipFile
+
+import pytest
+from sqlalchemy import text
+
+from app.db.local_storage import temporary_storage
+from app.integrations.github import RemoteError
+from app.integrations.rustfs import StorageError
+from app.main import create_app
+from app.modules.snapshots import jobs
+from app.modules.snapshots.bindings import Access
+from local import docker
+from tests.git_fixture import tree
+from tests.helpers import client, sample_project
+
+TARGET = {"platform": "GITHUB", "repository": "sample/course"}
+NEW = {"If-None-Match": "*"}
+
+
+class Fixture:
+    repository = TARGET["repository"]
+    denied = False
+
+    def __init__(self, path):
+        self.head = tree(path)
+
+    def refs(self):
+        if self.denied:
+            raise RemoteError
+        return "main", {"main": self.head}
+
+    def fetch(self, cwd, branch, sha, deadline):
+        assert tree(cwd) == sha
+        self.directory = cwd
+
+
+@pytest.fixture(scope="module")
+def storage():
+    with temporary_storage(docker) as store:
+        yield store
+
+
+@pytest.fixture
+def setup(api, storage, tmp_path):
+    pid = sample_project(client(api, "leader"))
+    access = Access(pid, 1, Fixture(tmp_path), storage)
+    app = create_app(access=access)
+    path = f"/api/projects/{pid}"
+    with client(app, "leader") as c:
+        yield app, access, c, path
+
+
+def grant(c, path):
+    r = c.post(path + "/repository/authorizations", json=TARGET)
+    assert r.status_code == 200
+    return {**TARGET, **r.json()}
+
+
+def bind(c, path, headers=NEW):
+    r = c.put(path + "/repository", json=grant(c, path), headers=headers)
+    assert r.status_code == 204
+    view = c.get(path + "/repository")
+    assert view.json()["binding"]["resource_etag"] == view.headers["etag"]
+    return {"If-Match": view.headers["etag"]}
+
+
+def capture(c, path, sha, key="first", version=1):
+    return c.post(path + "/repository/captures", headers={"Idempotency-Key": key},
+                  json={"binding_version": version, "branch": "main", "sha": sha})
+
+
+def test_bind_permissions_etag_and_grant(setup, engine):
+    app, access, c, path = setup
+    url = path + "/repository"
+    for name, status in (("teacher", 403), ("member", 404), ("peer", 404)):
+        assert client(app, name).post(url + "/authorizations", json=TARGET).status_code == status
+    assert client(app, "peer").post("/api/projects/2/repository/authorizations",
+                                    json=TARGET).status_code == 403
+    assert c.post(url + "/authorizations", json={**TARGET, "url": "file://x"}).status_code == 422
+    assert c.post(url + "/authorizations", json={**TARGET, "repository": "x/y"}).status_code == 403
+    body = grant(c, path)
+    assert c.put(url, json=body).status_code == 428
+    with engine.begin() as db:
+        db.execute(text("UPDATE repository_grants SET expires_at=UTC_TIMESTAMP() WHERE project_id=:p"),
+                   {"p": access.project})
+    assert c.put(url, json=body, headers=NEW).status_code == 403
+    body = grant(c, path)
+    access.source.denied = True
+    assert c.put(url, json=body, headers=NEW).status_code == 503
+    assert c.get(url).json()["binding"] is None
+    access.source.denied = False
+    assert c.put(url, json=body, headers=NEW).status_code == 204
+    match = {"If-Match": c.get(url).headers["etag"]}
+    assert c.put(url, json=body, headers=match).status_code == 403
+    second = bind(c, path, match)
+    assert c.delete(url, headers=match).status_code == 412
+    assert c.delete(url, headers=second).status_code == 204
+    assert c.get(url + "/refs").status_code == 409
+    bind(c, path)
+    assert c.get(url).json()["binding"]["version"] == 4
+
+
+def test_snapshot_history_isolation_and_integrity(setup, engine):
+    app, access, c, path = setup
+    match = bind(c, path)
+    sha = c.get(path + "/repository/refs").json()["heads"]["main"]
+    assert capture(c, path, sha[:8]).status_code == 422
+    result = capture(c, path, sha)
+    assert result.status_code == 202
+    jid = result.json()["job_id"]
+    assert capture(c, path, sha).json() == result.json()
+    assert capture(c, path, "b" * 40).status_code == 409
+    job = c.get(f"{path}/capture-jobs/{jid}").json()
+    assert job["status"] == "SUCCEEDED" and job["sha"] == sha
+    assert not access.source.directory.exists()
+    assert c.delete(path + "/repository", headers=match).status_code == 204
+    access.source.denied = True
+    suffix = f"/snapshots/{jid}/download"
+    assert client(app, "peer").get(path + suffix).status_code == 404
+    assert c.get("/api/projects/2" + suffix).status_code == 404
+    response = client(app, "teacher").get(path + suffix)
+    assert response.status_code == 200 and "object_key" not in job
+    assert hashlib.sha256(response.content).hexdigest() == job["sha256"]
+    assert ZipFile(io.BytesIO(response.content)).read("sample.sql") == b"SELECT 1;\n"
+    with engine.begin() as db:
+        db.execute(text("UPDATE verification_snapshots SET sha256=REPEAT('0',64) WHERE job_id=:j"),
+                   {"j": jid})
+    assert c.get(path + suffix).status_code == 409
+
+
+@pytest.mark.parametrize("reason", ["HEAD_MOVED", "REMOTE_UNAVAILABLE", "STORAGE_FAILED",
+                                    "ACCESS_REVOKED", "BINDING_CHANGED", "TIMEOUT", "STAGE_CHANGED"])
+def test_fails_closed(setup, engine, monkeypatch, reason):
+    app, access, c, path = setup
+    match = bind(c, path)
+    original = access.storage.write
+
+    def interrupt(pid, data):
+        if reason == "STORAGE_FAILED":
+            raise StorageError
+        if reason == "BINDING_CHANGED":
+            assert client(app, "leader").delete(path + "/repository", headers=match).status_code == 204
+        if reason == "HEAD_MOVED":
+            access.source.head = "f" * 40
+        if reason == "REMOTE_UNAVAILABLE":
+            access.source.denied = True
+        if reason == "ACCESS_REVOKED":
+            with engine.begin() as db:
+                db.execute(text("UPDATE project_members SET active=0 WHERE project_id=:p"), {"p": pid})
+        if reason == "STAGE_CHANGED":
+            with engine.begin() as db:
+                db.execute(text("UPDATE projects SET stage_version=stage_version+1 WHERE id=:p"),
+                           {"p": pid})
+        if reason == "TIMEOUT":
+            other = client(app, "leader")
+            conflict = capture(other, path, access.source.head, "other")
+            assert conflict.json()["code"] == "CAPTURE_IN_PROGRESS"
+            with engine.begin() as db:
+                db.execute(text("UPDATE snapshot_jobs SET lease_until=UTC_TIMESTAMP() "
+                                "WHERE project_id=:p"), {"p": pid})
+            jobs.expire(engine)
+        return original(pid, data)
+
+    monkeypatch.setattr(access.storage, "write", interrupt)
+    jid = capture(c, path, access.source.head).json()["job_id"]
+    with engine.connect() as db:
+        row = db.execute(text("SELECT * FROM snapshot_jobs WHERE id=:j"), {"j": jid}).mappings().one()
+        assert row.error_code == ("BINDING_CHANGED" if reason == "STAGE_CHANGED" else reason)
+        stale = reason in ("HEAD_MOVED", "BINDING_CHANGED", "STAGE_CHANGED")
+        assert row.status == ("STALE" if stale else "FAILED")
+        assert not db.scalar(text("SELECT COUNT(*) FROM verification_snapshots WHERE job_id=:j"),
+                             {"j": jid})
+        assert db.scalar(text("SELECT stage FROM projects WHERE id=:p"),
+                         {"p": access.project}) == "REQUIREMENT"
+
+
+def test_scope_and_archived_project(setup, api, engine):
+    app, access, c, path = setup
+    assert client(api, "leader").get(path + "/repository").status_code == 404
+    assert "VIEW_REPOSITORY" in c.get(path).json()["actions"]
+    assert "VIEW_REPOSITORY" not in c.get("/api/projects/2").json()["actions"]
+    match = bind(c, path)
+    with engine.begin() as db:
+        db.execute(text("UPDATE projects SET stage='ARCHIVED' WHERE id=:p"), {"p": access.project})
+    assert c.get(path + "/repository").json()["target"] is None
+    assert c.delete(path + "/repository", headers=match).status_code == 409
+    assert capture(c, path, access.source.head).status_code == 409
