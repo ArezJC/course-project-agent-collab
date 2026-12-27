@@ -9,7 +9,8 @@ import NewProject from "./NewProject.vue"
 import Overview from "./Overview.vue"
 
 const user=ref<api.Session>(),demo=ref(false),loading=ref(true),error=ref("")
-const courses=ref<api.Course[]>([]),projects=ref<api.Project[]>([]),detail=ref<api.Detail>()
+const courses=ref<api.Course[]>([]),projects=ref<api.Project[]>([])
+const detail=ref<Awaited<ReturnType<typeof api.projectDetail>>>()
 const selected=ref(0),create=ref(false),form=ref<InstanceType<typeof NewProject>>()
 const course=computed(()=>courses.value.find(c=>c.id===selected.value))
 const next=api.latestOnly()
@@ -44,14 +45,16 @@ function route(){
 function path(pid:number){
   history.replaceState(null,"",pid?"#project/"+pid:location.pathname)
 }
-async function open(pid=0,cid=selected.value){
+async function open(pid=0,cid=selected.value,revalidate=false){
   if(signingOut.value || !user.value) return
   const fresh=next()
-  loading.value=true
+  // 恢复焦点时保留同一问题下尚未发送的回答。版本或身份变化后重新挂载。
+  const keep=revalidate && detail.value?.id===pid
+  loading.value=!keep
   create.value=false
   error.value=""
   projects.value=[]
-  detail.value=undefined
+  if(!keep) detail.value=undefined
   path(pid)
   try {
     const options=await api.request("/api/courses",api.courses)
@@ -59,7 +62,7 @@ async function open(pid=0,cid=selected.value){
     courses.value=options
     selected.value=options.find(c=>c.id===cid)?.id ?? options[0]?.id ?? 0
     if(pid){
-      const data=await api.request("/api/projects/"+pid,api.detail)
+      const data=await api.projectDetail(pid)
       if(!fresh()) return
       selected.value=data.course_id
       detail.value=data
@@ -72,9 +75,10 @@ async function open(pid=0,cid=selected.value){
     if(e instanceof api.ApiError && e.status===401) return clear()
     rid.value=api.requestId(e)
     if(e instanceof api.ApiError && [403,404].includes(e.status)){
+      detail.value=undefined
       path(0)
       error.value="denied"
-    } else error.value="network"
+    } else if(!keep) error.value="network"
   } finally {
     if(fresh()) loading.value=false
   }
@@ -148,7 +152,7 @@ async function verifySession(){
     const current=await api.request("/api/auth/me",api.session)
     if(previous!==user.value || signingOut.value) return
     if(current.csrf_token===previous.csrf_token && current.user.role===previous.user.role){
-      if(detail.value) await open(detail.value.id)
+      if(detail.value) await open(detail.value.id,selected.value,true)
       return
     }
     clear()
@@ -224,7 +228,8 @@ async function start(){
       </div>
       <NewProject v-else-if="create" ref="form" :courses="courses" :selected="selected" :csrf="user.csrf_token"
         @cancel="back" @created="open" @expired="clear" @denied="denied"/>
-      <Overview v-else-if="detail" :project="detail"/>
+      <Overview v-else-if="detail" :project="detail" :csrf="user.csrf_token"
+        @refresh="open(detail.id,selected,true)" @expired="clear"/>
       <Lobby v-else :courses="courses" :course="course" :projects="projects" :role="user.user.role"
         @select="open(0,$event)" @open="open" @create="start"/>
     </main>

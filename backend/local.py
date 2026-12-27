@@ -12,6 +12,7 @@ import pymysql
 import uvicorn
 from fastapi.staticfiles import StaticFiles
 
+from app import local_env
 from app.config import database
 from app.main import create_app
 from app.seed import seed
@@ -84,15 +85,33 @@ def prepare(cid):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["check", "demo", "api"])
+    parser.add_argument("action", choices=["check", "demo", "api", "set-key", "key-status"])
+    parser.add_argument("--deepseek", action="store_true", help="本次演示使用 DeepSeek")
     parser.add_argument("--port", type=int, default=8010)
     parser.add_argument("--web-port", type=int, default=5173)
     args = parser.parse_args()
+    if args.deepseek and args.action not in ("demo", "api"):
+        parser.error("--deepseek 仅用于 demo 或 api")
+    try:
+        if args.action == "set-key":
+            local_env.set_key(local_env.ENV_FILE)
+            print("已写入 backend/.env 并核对权限与保存内容，未调用模型。")
+            return
+        if args.action == "key-status":
+            values = local_env.parse(local_env.read_file(local_env.ENV_FILE) or "")
+            print("backend/.env 密钥已保存" if values.get(local_env.KEY) else "backend/.env 尚未保存密钥")
+            return
+        model = {} if args.action == "check" else local_env.load(
+            local_env.ENV_FILE, deepseek=args.deepseek)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc) if isinstance(exc, ValueError) else "无法读写 backend/.env")
     if args.action == "demo" and not (DIST / "index.html").is_file():
         parser.error("请先在 frontend 执行 npm run build")
     origin_port = args.web_port if args.action == "api" else args.port
     os.environ["APP_ORIGIN"] = f"http://127.0.0.1:{origin_port}"
+    os.environ.pop(local_env.KEY, None)
     if args.action == "check":
+        os.environ["CPAC_MODEL_MODE"] = "SAMPLE"
         os.environ["DEMO_PASSWORD"] = secrets.token_urlsafe(24)
     cid = create_db(args.action == "check")
     try:
@@ -101,7 +120,11 @@ def main():
         if args.action == "check":
             subprocess.run([sys.executable, "-m", "pytest", "-q", "-rs"], cwd=ROOT, check=True)
         else:
-            app = create_app()
+            os.environ.update(model)
+            try:
+                app = create_app()
+            finally:
+                os.environ.pop(local_env.KEY, None)
             if args.action == "demo":
                 app.mount("/", StaticFiles(directory=DIST, html=True))
             uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)

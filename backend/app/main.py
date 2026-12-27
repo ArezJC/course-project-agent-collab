@@ -1,13 +1,14 @@
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteError
 
-from . import auth, projects
+from . import auth, gates, model_runs, projects, provider, requirements, srs
 from .config import Settings, database
 
 log = logging.getLogger("uvicorn.error")
@@ -19,6 +20,15 @@ MESSAGES = {
     "IDEMPOTENCY_MISMATCH": "该请求键已用于其他内容", "UNAVAILABLE": "服务暂时不可用",
     "UNSUPPORTED_MEDIA_TYPE": "请求正文请使用 application/json",
     "INVALID_JSON": "请求正文不是有效的 JSON",
+    "LEADER_REQUIRED": "只有当前组长可以处理需求追问",
+    "STAGE_CONFLICT": "项目已离开需求分析阶段",
+    "RUN_CONFLICT": "问题已更新，请读取最新进度",
+    "DRAFT_VERSION_CONFLICT": "草案版本已变化，请刷新后再操作",
+    "INCOMPLETE_DRAFT": "草案未通过完整复核",
+    "SENSITIVE_INPUT": "请去除可能的凭据",
+    "INPUT_LIMIT": "请缩短模型输入",
+    "MODEL_SCOPE": "真实模型授权范围或运行模式不匹配",
+    "NO_CHANGE": "请先修改草案内容",
 }
 
 
@@ -29,13 +39,27 @@ def failure(request, status, code):
 
 def create_app():
     settings = Settings.load()
+    cfg = provider.Provider.load() if settings.demo else None
     engine = database()
+
+    async def watchdog():
+        while True:
+            try:
+                await asyncio.to_thread(model_runs.expire, engine)
+            except Exception as exc:
+                log.error("model_watchdog_error=%s", type(exc).__name__)
+            await asyncio.sleep(5)
 
     @asynccontextmanager
     async def lifespan(app):
+        task = asyncio.create_task(watchdog()) if settings.demo else None
         try:
             yield
         finally:
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
             engine.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -50,7 +74,9 @@ def create_app():
                 or request.headers.get("x-requested-with") != "cpac"
             ):
                 response = failure(request, 403, "ORIGIN_DENIED")
-            elif (request.method == "POST" and request.url.path in ("/api/auth/login", "/api/projects")
+            elif (request.method == "POST" and (
+                  request.url.path in ("/api/auth/login", "/api/projects")
+                  or (settings.demo and request.url.path.endswith(("/agent-runs", "/decision", "/revisions"))))
                   and request.headers.get("content-type", "").partition(";")[0].strip().lower()
                   != "application/json"):
                 response = failure(request, 415, "UNSUPPORTED_MEDIA_TYPE")
@@ -131,7 +157,84 @@ def create_app():
     def get_project(project_id: int, request: Request):
         with engine.begin() as conn:
             row = projects.project(conn, auth.identity(conn, request), project_id)
-            return projects.detail(conn, row)
+            data = projects.detail(conn, row)
+            if settings.demo and row.project_role == "TEACHER" and row.stage == "REQUIREMENT":
+                data["actions"].append("VIEW_GATE_SUMMARY")
+            if settings.demo and row.stage != "REQUIREMENT":
+                docs = gates.documents(conn, project_id)
+                if docs:
+                    data["requirement_version"] = docs[0].version
+                    data["requirement_document_id"] = docs[0].id
+            if settings.demo and row.project_role == "LEADER" and row.stage == "REQUIREMENT":
+                current = requirements.latest(conn, project_id)
+                if cfg and cfg.allows(row) and (not current or current.mode == "REAL"):
+                    data["requirement_model"] = cfg.model
+                data["requirement_run_id"] = current.run_id if current else None
+                data["actions"].append("GENERATE_SRS")
+            return data
+
+    if settings.demo:
+        def submit_run(project_id, body, request, tasks, gate_id=None):
+            request.state.project_id = project_id
+            with engine.begin() as conn:
+                user = auth.identity(conn, request, write=True)
+                receipt = requirements.submit(conn, user, project_id, body,
+                                              request.headers.get("idempotency-key"), gate_id, cfg)
+            if receipt["status"] == "QUEUED":
+                tasks.add_task(model_runs.run, engine, receipt["run_id"], cfg)
+            return receipt
+
+        @app.post("/api/projects/{project_id}/agent-runs", status_code=202)
+        def generate(project_id: int, body: requirements.GenerateSRS, request: Request,
+                     tasks: BackgroundTasks):
+            return submit_run(project_id, body, request, tasks)
+
+        @app.get("/api/projects/{project_id}/agent-runs/{run_id}")
+        def read_run(project_id: int, run_id: int, request: Request):
+            request.state.project_id = project_id
+            with engine.begin() as conn:
+                return requirements.read_run(conn, auth.identity(conn, request), project_id, run_id)
+
+        @app.get("/api/projects/{project_id}/gates")
+        def pending(project_id: int, request: Request):
+            with engine.begin() as conn:
+                row = projects.project(conn, auth.identity(conn, request), project_id)
+                return gates.pending(conn, row)
+
+        @app.post("/api/projects/{project_id}/gates/{gate_id}/revisions", status_code=202)
+        def revise(project_id: int, gate_id: int, body: srs.Revision, request: Request,
+                   tasks: BackgroundTasks):
+            return submit_run(project_id, body, request, tasks, gate_id)
+
+        @app.post("/api/projects/{project_id}/gates/{gate_id}/decision")
+        def decide(project_id: int, gate_id: int, body: srs.Decision, request: Request):
+            request.state.project_id = project_id
+            with engine.begin() as conn:
+                user = auth.identity(conn, request, write=True)
+                return requirements.decide(conn, user, project_id, gate_id, body,
+                                           request.headers.get("idempotency-key"))
+
+        def read_documents(request, project_id, document_id=None):
+            with engine.begin() as conn:
+                projects.project(conn, auth.identity(conn, request), project_id)
+                return gates.documents(conn, project_id, document_id)
+
+        @app.get("/api/projects/{project_id}/documents")
+        def documents(project_id: int, request: Request):
+            return read_documents(request, project_id)
+
+        @app.get("/api/projects/{project_id}/documents/{document_id}")
+        def document(project_id: int, document_id: int, request: Request):
+            return read_documents(request, project_id, document_id)
+
+        @app.get("/api/projects/{project_id}/documents/{document_id}/download")
+        def download(project_id: int, document_id: int, request: Request,
+                     format: str = Query("md", pattern="^md$")):
+            doc = read_documents(request, project_id, document_id)
+            return Response(doc.markdown, media_type="text/markdown", headers={
+                "Content-Disposition": f'attachment; filename="SRS-v{doc.version}.md"',
+                "X-Content-Type-Options": "nosniff",
+            })
 
     @app.get("/api/projects/{project_id}/members")
     def list_members(project_id: int, request: Request):

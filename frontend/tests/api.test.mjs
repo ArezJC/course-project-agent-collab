@@ -42,3 +42,94 @@ test("限定同源，传递请求头并拒绝伪成功",async t=>{
   fn.mock.mockImplementation(async()=>new Response("offline",{status:503,headers:{"X-Request-ID":"ref2"}}))
   await assert.rejects(api.request("/api/projects",api.result,cmd),e=>e.status===503 && api.requestId(e)==="ref2")
 })
+
+test("补答按前序运行与规范化内容复用请求键",()=>{
+  const send=api.requirementCommand()
+  assert.deepEqual(send(null,"","csrf").body,{action:"GENERATE_SRS"})
+  const first=send(7," 先到先得 ","csrf")
+  assert.deepEqual(first.body,{action:"GENERATE_SRS",context_run_id:7,user_input:"先到先得"})
+  assert.equal(send(7,"先到先得","csrf").key,first.key)
+  assert.notEqual(send(8,"先到先得","csrf").key,first.key)
+  assert.notEqual(send(7,"抽签","csrf").key,first.key)
+  assert.throws(()=>send(7,"  ","csrf"))
+  assert.throws(()=>send(7,"字".repeat(4001),"csrf"))
+})
+
+test("恢复组长的最新追问并拒绝错误的项目、运行和状态",async t=>{
+  const detail={id:2,course_id:1,title:"预约",stage:"REQUIREMENT",stage_version:1,
+    project_role:"LEADER",members:[],activity:[{action:"REQUIREMENT_STARTED",created_at:"2026-12-27T12:00:00Z"}],
+    actions:["GENERATE_SRS"],requirement_version:null,initial_requirement:"预约",requirement_run_id:7}
+  const run={run_id:7,status:"NEEDS_HUMAN",mode:"SAMPLE",input_revision:1,context_run_id:null,
+    result:{missing_questions:["谁先成功？"],answers:[]}}
+  const fetchMock=t.mock.method(globalThis,"fetch",async path=>{
+    if(path==="/api/projects/2")return Response.json(detail)
+    assert.equal(path,"/api/projects/2/agent-runs/7")
+    return Response.json(run)
+  })
+  assert.deepEqual((await api.projectDetail(2)).run,run)
+  assert.equal(api.requirementRun({...run,status:"SUCCEEDED"}),false)
+  assert.equal(api.requirementRun({...run,mode:"REAL"}),false)
+  assert.equal(api.requirementRun({...run,result:{missing_questions:[" "],answers:[]}}),false)
+  run.run_id=8
+  await assert.rejects(api.projectDetail(2),/INVALID_RESPONSE/)
+  detail.project_role="MEMBER"
+  await assert.rejects(api.projectDetail(2),/INVALID_RESPONSE/)
+  assert.equal(fetchMock.mock.callCount(),5)
+  detail.id=3
+  await assert.rejects(api.projectDetail(2),/INVALID_RESPONSE/)
+})
+
+test("复核必须覆盖本版全部条目，旧版补录 A2 后允许一次完整复核",()=>{
+  const items=["F1","N1","A1","A2"].map((id,i)=>({id,text:"有效内容",
+    kind:["FUNCTIONAL","CONSTRAINT","ACCEPTANCE","ACCEPTANCE"][i],
+    related_ids:["F1","N1"].slice(0,Math.min(2,i))}))
+  const draft={title:"预约",scope:"设备",items,missing_questions:[]}
+  const advice={round:1,role:"arch_planner",candidate_version:2,verdict:"AGREE",
+    checked_ids:items.map(i=>i.id),summary:"已复核"}
+  const gate={gate_id:8,gate_kind:"SRS",run_id:9,status:"PENDING_CONFIRM",draft_version:2,
+    feedback:null,draft,review:{author:"req_analyst",mode:"SAMPLE",feedback:"冲突结果",
+      before:{...draft,items:items.slice(0,3)},rounds:[advice]}}
+  const run={run_id:9,status:"SUCCEEDED",mode:"SAMPLE",input_revision:4,context_run_id:8,
+    result:{answers:[{question:"规则",answer:"先到先得"},{question:"验收",answer:"一人成功"}],
+      missing_questions:[]},gate}
+  assert.ok(api.requirementRun(run))
+  advice.candidate_version=1
+  assert.equal(api.requirementRun(run),false)
+  advice.candidate_version=2
+  advice.checked_ids[3]="A1"
+  assert.equal(api.requirementRun(run),false)
+  assert.equal(api.decided({decision:"ACCEPT",stage:"REQUIREMENT",stage_version:1,
+    gate_id:8,draft_version:2}),false)
+})
+
+test("正式需求必须与项目返回的文档编号和版本相符",async t=>{
+  const project={id:2,course_id:1,title:"设备",project_role:"MEMBER",stage:"DESIGN_PLANNING",
+    stage_version:2,requirement_version:1,requirement_document_id:5,
+    members:[],actions:[],activity:[],initial_requirement:""}
+  const doc={id:5,version:1,title:"设备",kind:"SRS",markdown:"# 正式版"}
+  t.mock.method(globalThis,"fetch",async path=>{
+    if(path==="/api/projects/2")return Response.json(project)
+    assert.equal(path,"/api/projects/2/documents/5")
+    return Response.json(doc)
+  })
+  assert.deepEqual((await api.projectDetail(2)).document,doc)
+  doc.version=2
+  await assert.rejects(api.projectDetail(2),/INVALID_RESPONSE/)
+})
+
+test("真实模型必须显式选择，失败用量未知时不得伪装已结算",()=>{
+  const send=api.requirementCommand()
+  const start=send(null,"","csrf","deepseek-flash")
+  assert.equal(start.body.model,"deepseek-flash")
+  assert.notEqual(start.key,send(null,"","csrf").key)
+  const run={mode:"REAL",model:"deepseek-flash",error_code:null,status:"QUEUED",run_id:1,
+    input_revision:1,context_run_id:null,result:{missing_questions:[],answers:[]},attempts:[]}
+  assert.equal(api.requirementRun(run),true)
+  assert.equal(api.requirementRun({...run,status:"SUCCEEDED"}),false)
+  const a={attempt_no:1,role_code:"req_analyst",state:"UNKNOWN",reserved:256,input_tokens:null,output_tokens:null}
+  const failed={...run,status:"FAILED",error_code:"PROVIDER_TIMEOUT",attempts:[a]}
+  assert.equal(api.requirementRun(failed),true)
+  assert.equal(api.requirementRun({...failed,error_code:null}),false)
+  assert.equal(api.requirementRun({...failed,attempts:[{...a,state:"SETTLED"}]}),false)
+  assert.equal(api.requirementRun({...failed,mode:"SAMPLE"}),false)
+})

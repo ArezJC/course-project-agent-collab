@@ -38,6 +38,12 @@
 
 步骤 0 的[初始迁移](../../backend/migrations/versions/0001_foundation.py)建立 users、browser_sessions、courses、course_enrollments、projects、project_members、collaboration_logs 和 command_receipts。项目创建时间按 UTC 写入，项目内的活动组长由可空生成列 leader_slot 的唯一约束限制。立项回执按课程、用户、动作、请求键唯一，保存规范化摘要与项目引用。未进入本步骤的画像、策略、需求版本和后续动作字段随新增迁移实现。
 
+步骤 1 的[增量迁移](../../backend/migrations/versions/0002_requirement_runs.py)从 0001 新建 agent_runs。演示运行按项目、角色和 input_revision 唯一。前序引用使用项目和运行编号的联合外键。运行行同时保存不可变的命令回执，按项目、操作者、动作和请求键唯一。每轮保存当轮输入、累计回答和剩余问题，运行与用户事件同事务写入。回退此迁移会移除运行表，保留样例数据时应先备份，禁止对正在使用的库直接回退。
+
+[0003_srs](../../backend/migrations/versions/0003_srs.py) 只新增四张表。workflow_gates 按项目、类型和草案号唯一，来源运行唯一，活动槽仅供待确认版本占用。每版保存服务端生成的条目、修改前内容、复核轮次及正文摘要。裁决回执按项目、操作者和请求键唯一。锁定时在同一事务写入 requirement_versions、requirement_items、documents，保存确认人、时间、版本、条目关联和 Markdown 正文，同时推进项目阶段、登记事件和回执。样例只支持首次确认，正式版号 1 独立于草案号。降级会移除这四张表且不还原项目阶段，禁止对有确认记录的库直接降级。
+
 1. 先建立身份、会话、课程、项目、成员、审计与回执表。再建立运行、用量、待决、条目、文档和审计主体，再加入任务、映射和交付。循环引用先建表后加可空指针，绑定跨项目父子时用项目与对象组合键。
 2. P1 增加 requirement_changes（旧版、差异、影响、决定）、review_appeals（提交、理由、补证、处理轮次）、git_identities（平台与验证账号）、repo_push_events（绑定版本、投递号、推送摘要）。活动变更按项目唯一，投递按平台、绑定、投递号去重。
 3. 数据变更遵循[升级与还原](./19-verification-ops.md)。验收时检查跨组外键、唯一冲突、撤权、两人并发、重启后租约接管和孤立文件。日志仅保留统计需要的责任、截止、估时与版本快照。
+
+[0004_model_usage](../../backend/migrations/versions/0004_model_usage.py) 新增 model_jobs、model_budgets 和 model_attempts。作业绑定同项目的 agent_runs，保存服务配置摘要、模型名、阶段版本、截止时间、业务上下文和失败码。预算主键为 UTC 月首日期和范围编号，全局编号 0，项目取项目主键。按全局、项目顺序同事务预留。每个运行的尝试号唯一，结算锁定原尝试，未知用量保留额度，迟到用量归原周期。模型密钥、完整请求和供应商原始响应均不入库。降级会丢失计量与作业信息，不应对保留真实运行的数据库直接降级。

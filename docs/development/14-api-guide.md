@@ -54,6 +54,28 @@ P1 登录和 `GET auth/me` 返回当前用户的 `can_create_course`，供前台
 
 立项必须带 `Idempotency-Key`，1～128 个 ASCII 字母、数字或 `._:-`。按课程、操作者、动作和键唯一。资格行加锁后复核立项许可，重放还需保有项目读取权。同键同内容重复返回原项目编号，同键不同内容为 409。创建项目、组长关系、审计和回执同事务提交。仅撤销立项许可不影响已获授权的项目读取。
 
+## Stage 1 sample
+
+仅演示环境注册下列接口。沿用步骤 0 的会话、同源、CSRF、JSON 和请求键要求。需求分析阶段，组长读取项目详情时，`actions` 包含 `GENERATE_SRS`，`requirement_run_id` 是最近一次运行编号，未开始时为 null。其他身份看不到此字段或回答正文。
+
+| 项目内操作 | 请求与响应 |
+| --- | --- |
+| POST P/agent-runs | 首次传 `{"action":"GENERATE_SRS"}`。补答另传 `context_run_id` 和 `user_input`，对应当前运行及去除首尾空白后 1～4000 字的回答。返回 202 和 run_id、mode、status。模式固定为 SAMPLE |
+| GET P/agent-runs/{run_id} | 返回 200 和运行编号、模式、状态、input_revision、context_run_id、result。result.answers 为本轮及此前的 question、answer 列表，result.missing_questions 的首项是当前问题。历史运行保留当时的内容 |
+
+NEEDS_HUMAN 表示仍需补答。首次运行从项目读取初始需求，补答新建下一轮。SUCCEEDED 表示该轮结果已保存，尚未正式生效。最后一轮在同一事务中生成样例草案并执行本地规则复核。运行详情的 gate 保存该版状态、草案、复核依据和驳回理由，无草案时为 null。读取不产生新运行。
+
+| 项目内操作 | 样例输入与响应 |
+| --- | --- |
+| GET P/gates | 返回当前待决列表，组长可见正文和复核记录，任课教师仅见 gate_id、run_id、gate_kind、draft_version、status。组员无权读取 |
+| POST P/gates/{id}/revisions | 例如 `{"draft_version":1,"changes":{"A2":"冲突方未获编号，不新增记录。"}}`。待决或已驳回的最新稿允许修改 F1、N1、A1、A2 的正文，每项去除首尾空白后 1～12000 字。返回 202 和新运行回执。原待决变为 SUPERSEDED，已驳回版本保留原决定 |
+| POST P/gates/{id}/decision | 驳回示例 `{"draft_version":1,"decision":"REJECT","feedback":"补充失败方结果"}`，理由必填且最多 4000 字。锁定示例 `{"draft_version":2,"decision":"ACCEPT"}`，不允许传入替换正文。200 返回 gate_id、draft_version、decision、stage 和 stage_version |
+| GET P/documents、P/documents/{id}、P/documents/{id}/download?format=md | 已确认后，成员与任课教师可从项目详情的 requirement_version 和 requirement_document_id 读回对应正式版。列表为索引，详情包含 markdown，下载返回相同的冻结正文。样例从本地业务库读取，无外部存储调用 |
+
+首次草案按补答生成 F1、N1、A1，规划角色检查后要求补齐 A2，需求角色补充一次再复核。每轮记录 checked_ids、意见、候选版本和摘要。编辑后重新校验四项，不能沿用旧意见。驳回不自动发起新运行。也可显式向 P/agent-runs 传被驳回的 context_run_id 和新 A2 正文 user_input，上一版理由随新稿保存。0002 已完成但无门禁的旧运行也可按此方式补录。锁定只冻结服务端已复核正文，项目转入 DESIGN_PLANNING，不派发任务。
+
+写入沿用同源、CSRF、JSON 和 Idempotency-Key 要求。按当前权限校验后，同项目同人同动作同键同内容返回原回执，换内容为 409 IDEMPOTENCY_MISMATCH。过期运行、草案冲突、复核不完整或阶段变化为 409。可见项目的非组长提交返回 403，不可见项目或跨项目的运行、门禁、文档返回 404。上述复核为固定样例，不判定业务语义，不调用真实模型或启动仲裁。
+
 ## 交互示例
 
 下例为虚构 SOURCE 请求正文。branch 和 expected_sha 必须来自服务器查询，同键重放查原作业。完整 SHA 为示意，不能用于实测。
@@ -103,3 +125,11 @@ P1 登录和 `GET auth/me` 返回当前用户的 `can_create_course`，供前台
 ## Usage
 
 GET /api/admin/usage 仅管理员可读。按时间窗与角色汇总尝试数、已知输入输出 Token、未知次数、预留量和估费币种。无数据与零独立表示。无项目正文、原始提示词、凭据和在线改价入口。算例见 [32](./32-cost-evaluation.md)。
+
+### 步骤 1 演示环境 DeepSeek 扩展
+
+沿用上方项目路径、权限和幂等契约。组长详情出现 `requirement_model="deepseek-flash"` 时，前端展示外发提示。生成、补答、重新发送和修订的请求正文须显式附带 `model:"deepseek-flash"` 才选择真实服务。未选择时按样例处理。已有链不能切换模式，授权不符返回 409 MODEL_SCOPE。补答和驳回理由各不超过 1800 UTF-8 字节，修订内容合计不超过 4500 字节。预检查出可疑凭据或超限返回 422 SENSITIVE_INPUT 或 INPUT_LIMIT。
+
+- POST 受理返回 202 和 run_id、mode、status。REAL 的首次追问和最后一次补答触发后台执行，QUEUED 转 RUNNING。中间补答直接返回 NEEDS_HUMAN。轮询原运行 GET 可读取 model、config_version、price_version、error_code 和 attempts。每条尝试提供序号、角色、状态、预留、实际输入输出、耗时和传输结果。estimated_cny 是按冻结的高峰非缓存单价计算的六位小数估费字符串。未取得用量时输入输出及估费为 null，零用量估费为 0.000000。
+- 需求分析师生成 1 至 3 个问题。收齐回答后生成 F1、N1、A1、A2，服务端固定引用关系。规划角色独立检查同版条目，首次 REVISE 允许修订复审一次，只有最终 AGREE 且覆盖全部条目才写入待确认门禁并标为 SUCCEEDED。组长手动修订从规划复核开始。
+- FAILED 不发布草案。限额、超时、用量未知、无效输出、权限变化或争议未解决均停止，不自动重发。组长核对后可发起新运行，正文沿用 GENERATE_SRS，指定失败运行的 context_run_id、原模型和 user_input 为“重新尝试”，使用新请求键。复用相同请求键仅查询原命令当前状态。确认、驳回和正式文档读取沿用原接口，不调用模型。

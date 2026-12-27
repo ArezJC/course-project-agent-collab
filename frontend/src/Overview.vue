@@ -1,9 +1,20 @@
 <script setup lang="ts">
 import { Document, Clock, User, Check, Lock } from "@element-plus/icons-vue"
-import { stages, type Detail } from "./api"
+import { stages, type Detail, type OverviewData } from "./api"
+import RequirementQuestions from "./RequirementQuestions.vue"
+import SrsReview from "./SrsReview.vue"
 import { t, label, language } from "./ui"
 
-defineProps<{project:Detail}>()
+defineProps<{project:OverviewData,csrf:string}>()
+defineEmits<{refresh:[],expired:[]}>()
+function activity(action:Detail["activity"][number]["action"]){
+  if(action==="SRS_REJECTED") return t("组长已驳回需求草案","Leader rejected the draft")
+  if(action==="SRS_REVISED") return t("组长已提交草案修订","Leader submitted a revision")
+  if(action==="SRS_ACCEPTED") return t("需求已锁定，进入架构与规划","Requirements locked. Planning started.")
+  if(action==="REQUIREMENT_STARTED") return t("组长已开始需求追问","Leader started requirements questions")
+  if(action==="REQUIREMENT_ANSWERED") return t("组长已提交需求补答","Leader submitted an answer")
+  return t("项目已创建，进入需求分析","Project created. Requirements stage started.")
+}
 </script>
 <template>
   <div class="title"><h1>{{project.title}}</h1><span class="tag">{{label(project.project_role)}}</span></div>
@@ -17,7 +28,24 @@ defineProps<{project:Detail}>()
     <section class="card">
       <h2><Document/>{{t("初始需求","Initial requirements")}}</h2>
       <p class="bodytext">{{project.initial_requirement || t("未填写初始需求。","No initial requirements provided.")}}</p>
-      <div class="sub"><h3><Lock/>{{t("需求规格说明书","Requirements specification")}}</h3>
+      <RequirementQuestions v-if="project.project_role==='LEADER' && project.stage==='REQUIREMENT' &&
+        project.actions.includes('GENERATE_SRS') && project.requirement_run_id!==undefined"
+        :model="project.requirement_model" :key="project.id+'-'+project.requirement_run_id" :pid="project.id" :run="project.run" :csrf="csrf"
+        @refresh="$emit('refresh')" @expired="$emit('expired')"/>
+      <SrsReview v-if="project.run?.status==='SUCCEEDED' && project.project_role==='LEADER'"
+        :key="project.run.run_id+'-'+project.run.gate?.status" :pid="project.id" :run="project.run"
+        :csrf="csrf" @refresh="$emit('refresh')" @expired="$emit('expired')"/>
+      <div v-else-if="project.document" class="sub">
+        <h3><Lock/>{{t("正式需求规格说明书","Confirmed specification")}} v{{project.document.version}}</h3>
+        <pre>{{project.document.markdown}}</pre>
+        <a :href="'/api/projects/'+project.id+'/documents/'+project.document.id+'/download?format=md'" download>
+          {{t("下载 Markdown","Download Markdown")}}
+        </a>
+      </div>
+      <div v-else-if="project.summary" class="sub">
+        <h3><Clock/>{{t("需求草案待组长确认","Awaiting leader approval")}} · v{{project.summary.draft_version}}</h3>
+      </div>
+      <div v-else class="sub"><h3><Lock/>{{t("需求规格说明书","Requirements specification")}}</h3>
         <span>{{t("尚未生成正式版本","No confirmed version yet")}}</span>
       </div>
     </section>
@@ -31,10 +59,14 @@ defineProps<{project:Detail}>()
       <section class="card">
         <h2><Clock/>{{t("最近动态","Recent activity")}}</h2>
         <div class="event" v-for="event in project.activity" :key="event.created_at">
-          {{t("项目已创建，进入需求分析","Project created. Requirements stage started.")}}
+          {{activity(event.action)}}
           <time :datetime="event.created_at">{{new Date(event.created_at).toLocaleString(language)}}</time>
         </div>
       </section>
     </div>
   </div>
 </template>
+<style scoped>
+pre {font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+a {color:var(--brand)}
+</style>
