@@ -1,38 +1,23 @@
-# 本地开发与多工作树
+# 本地开发与环境隔离
 
 离线界面图册可直接用浏览器打开。应用按[技术选型](./10-engineering.md)配置，[本地环境](#stage-0)支持步骤 0、步骤 1 样例追问和[可选的 DeepSeek 联调](#deepseek)。
 
-## 1. 每个工作项有自己的工作树
+## 1. 在当前目录交接
 
-从干净的仓库入口运行。开发示例假设已指定 origin/main 作起点。QA 独立使用交接的完整候选 SHA。先确认分支和目录尚未占用。
-
-~~~sh
-git fetch origin
-git worktree add -b codex/laptop-srs ../cpac-laptop-srs origin/main
-~~~
-
-复验前按 [16](./16-ai-collaboration.md) 核实候选来源。下面的命令在子 shell 中执行，缺少提交时标待复验，不能直接拿 origin/main 代验。
+按[仓库规则](../../AGENTS.md)在当前目录和分支开发。未经用户明确授权，不另建工作树或分支，不切换分支。开工和交接时在仓库根目录核对以下信息。
 
 ~~~sh
-(
-  set -eu
-  printf '%s' '输入已核实的完整候选 SHA > '
-  IFS= read -r candidate
-  [ "${#candidate}" -eq 40 ] || exit 1
-  printf '%s\n' "$candidate" | grep -Eq '^[0-9a-f]{40}$' || exit 1
-  resolved=$(git rev-parse --verify "$candidate^{commit}")
-  [ "$resolved" = "$candidate" ] || exit 1
-  git worktree add -b codex/desktop-qa ../cpac-desktop-qa "$candidate"
-  git -C ../cpac-desktop-qa rev-parse HEAD
-  git -C ../cpac-desktop-qa status --porcelain=v1 --untracked-files=all
-)
+git rev-parse --show-toplevel
+git branch --show-current
+git rev-parse HEAD
+git status --short --untracked-files=all
 ~~~
 
-若电脑各自独立，分别克隆，再按需要建立各自工作树即可。若在同一台电脑并行，将对应工作树分别在本地 Codex 中打开，不要让两个任务写同一个目录。用 `git worktree list` 看本机分工；用 `git status --short` 和 `git branch --show-current` 核对每个工作项。共享接口、迁移、配置文件指定单一负责人，其他工作在不同文件推进。
+开发自查、独立 QA 复验和审核依次进行，同一时间只允许一方写入。交接前停止写入，记录候选提交的完整 SHA。QA 按[候选冻结与复验](./16-ai-collaboration.md#candidate-check)核对当前 HEAD、工作区和提交关系。发现版本不符或未提交改动时保留现场，暂停相关复验，不自行清理或切换版本。
 
 ## 2. 实现阶段的环境隔离
 
-Arch Linux 本地运行前后端进程，使用 Docker Engine 启动独立的 MySQL 实例。整栈验收计划使用 Docker Compose。工作树之间分开配置、项目名、卷、临时库和回环端口。从步骤 3 的文件联调开始，每个环境另备独立 RustFS 实例、私有桶、凭据与持久卷。步骤 0 启动器不创建 RustFS。禁止复用个人数据库、存储桶或覆盖其他实例。验收要求见[恢复演练](./19-verification-ops.md)。
+Arch Linux 本地运行前后端进程，使用 Docker Engine 启动独立的 MySQL 实例。整栈验收计划使用 Docker Compose。不同运行环境分开配置、项目名、卷、临时库和回环端口。从步骤 3 的文件联调开始，每个环境另备独立 RustFS 实例、私有桶、凭据与持久卷。步骤 0 启动器不创建 RustFS。禁止复用个人数据库、存储桶或覆盖其他实例。验收要求见[恢复演练](./19-verification-ops.md)。
 
 ## Stage 0
 
@@ -55,7 +40,7 @@ docker --host unix:///var/run/docker.sock version
 
 ### 构建与演示
 
-首次安装或迁移到 Linux 时按锁文件重建各工作树的依赖。跨平台迁移时不要复用 Windows 的 `backend/.venv` 或 `frontend/node_modules`。先核实并移出旧环境，保留本地配置和数据。逐条检查退出码。
+首次安装或迁移到 Linux 时按锁文件重建项目依赖。跨平台迁移时不要复用 Windows 的 `backend/.venv` 或 `frontend/node_modules`。先核实并移出旧环境，保留本地配置和数据。逐条检查退出码。
 
 ~~~sh
 npm --prefix frontend ci --no-audit --no-fund
@@ -72,7 +57,7 @@ uv run --directory backend --frozen python local.py demo
 
 ### 步骤 1 样例追问与需求锁定
 
-切换到本分支后先重新构建前端。在同一次演示中以组长进入“实验室设备预约系统”，点击“开始需求追问”。先补充并发预约规则，刷新后应恢复已提交的回答和下一道问题。再提交验收示例，退出并重登，核对两轮回答仍在、项目仍处于需求分析阶段。换组员进入同一项目，只能看到动态中的补答事件，看不到回答正文或追问入口。
+演示前先重新构建前端。在同一次演示中以组长进入“实验室设备预约系统”，点击“开始需求追问”。先补充并发预约规则，刷新后应恢复已提交的回答和下一道问题。再提交验收示例，退出并重登，核对两轮回答仍在、项目仍处于需求分析阶段。换组员进入同一项目，只能看到动态中的补答事件，看不到回答正文或追问入口。
 
 样例使用固定问题，初始需求为空时先询问用户和使用场景。补答完成后，组长可在项目概览中查看需求规格说明书草案。规划角色用本地规则检查结构、引用与冲突分支覆盖。样例仅验证流程，语义正确性由组长核对。
 
@@ -90,7 +75,7 @@ uv run --directory backend --frozen python local.py demo
 
 默认 `CPAC_MODEL_MODE=SAMPLE`。只有在确认服务地域、价格、外发范围和费用上限后才启用 REAL。使用官方 [Chat Completions](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/)、[JSON 输出](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)和[非思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。服务地址为 `https://api.deepseek.com/chat/completions`。配置中的 CN 是预期服务区域，不能保证数据驻留或指定机房。受地域限制的部署应先与服务商核实。
 
-#### 在当前工作树保存密钥
+#### 在本地保存密钥
 
 在仓库根目录运行以下命令，按终端提示粘贴密钥并回车。不要把密钥写在命令行、示例文件、聊天或前端环境中。保存和检查均无需 Docker，也不向供应商发送请求。
 
@@ -99,9 +84,9 @@ uv run --directory backend --frozen python local.py set-key
 uv run --directory backend --frozen python local.py key-status
 ~~~
 
-- `set-key` 仅通过无回显输入读取。密钥保存在当前工作树的 `backend/.env`，文件权限为 600，关闭终端或重启后仍保留。文件为明文，当前用户及有系统管理权限的用户可读取，避免将工作树同步到共享目录。已有非空密钥时拒绝覆盖。更新空配置前会生成仅当前用户可读写的 `.env.bak.*` 备份。
+- `set-key` 仅通过无回显输入读取。密钥保存在当前项目的 `backend/.env`，文件权限为 600，关闭终端或重启后仍保留。文件为明文，当前用户及有系统管理权限的用户可读取，避免将该文件同步到共享目录。已有非空密钥时拒绝覆盖。更新空配置前会生成仅当前用户可读写的 `.env.bak.*` 备份。
 - `key-status` 只报告文件中是否有值，不能验证供应商是否接受密钥。可用 `stat -c '%a %U %n' backend/.env` 和 `git check-ignore -v backend/.env` 核对权限与忽略规则。Git 只跟踪无密钥的 [示例文件](../../backend/.env.example)，不要强制添加本地配置或备份。
-- `local.py demo` 和 `local.py api` 只读取本工作树的 `backend/.env`，不向上查找。仅支持示例中的五个字段，逐行填写 `名称=值`，支持整行注释和成对引号，不执行脚本或变量替换。文件必须属于当前用户，权限为 600 或 400，不接受链接。启动参数优先于进程环境变量，环境变量优先于文件。修改后需重启服务。先前导出过同名密钥时，可在当前终端运行 `unset DEEPSEEK_API_KEY` 后再启动，以使用文件中的值。
+- `local.py demo` 和 `local.py api` 只读取当前项目的 `backend/.env`，不向上查找。仅支持示例中的五个字段，逐行填写 `名称=值`，支持整行注释和成对引号，不执行脚本或变量替换。文件必须属于当前用户，权限为 600 或 400，不接受链接。启动参数优先于进程环境变量，环境变量优先于文件。修改后需重启服务。先前导出过同名密钥时，可在当前终端运行 `unset DEEPSEEK_API_KEY` 后再启动，以使用文件中的值。
 
 #### 启动真实模型演示
 
