@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteError
 
-from . import auth, gates, model_runs, projects, provider, requirements, srs
+from . import auth, gates, model_runs, plan_service, planning, projects, provider, requirements, srs
 from .config import Settings, database
 
 log = logging.getLogger("uvicorn.error")
@@ -28,6 +28,8 @@ MESSAGES = {
     "SENSITIVE_INPUT": "请去除可能的凭据",
     "INPUT_LIMIT": "请缩短模型输入",
     "MODEL_SCOPE": "真实模型授权范围或运行模式不匹配",
+    "PLAN_CHANGED": "成员、容量或期限已变化，请重新复核",
+    "SRS_REQUIRED": "请先锁定包含验收条目的需求",
     "NO_CHANGE": "请先修改草案内容",
 }
 
@@ -161,10 +163,13 @@ def create_app():
             if settings.demo and row.project_role == "TEACHER" and row.stage == "REQUIREMENT":
                 data["actions"].append("VIEW_GATE_SUMMARY")
             if settings.demo and row.stage != "REQUIREMENT":
-                docs = gates.documents(conn, project_id)
+                docs = [d for d in gates.documents(conn, project_id) if d.kind == "SRS"]
                 if docs:
                     data["requirement_version"] = docs[0].version
                     data["requirement_document_id"] = docs[0].id
+                    data["planning"] = plan_service.view(conn, row)
+                    if row.stage == "DESIGN_PLANNING" and row.project_role == "LEADER":
+                        data["actions"].append("GENERATE_PLAN")
             if settings.demo and row.project_role == "LEADER" and row.stage == "REQUIREMENT":
                 current = requirements.latest(conn, project_id)
                 if cfg and cfg.allows(row) and (not current or current.mode == "REAL"):
@@ -178,6 +183,8 @@ def create_app():
             request.state.project_id = project_id
             with engine.begin() as conn:
                 user = auth.identity(conn, request, write=True)
+                if isinstance(body, planning.GeneratePlan):
+                    return plan_service.submit(conn, user, project_id, body, request.headers.get("idempotency-key"))
                 receipt = requirements.submit(conn, user, project_id, body,
                                               request.headers.get("idempotency-key"), gate_id, cfg)
             if receipt["status"] == "QUEUED":
@@ -185,7 +192,7 @@ def create_app():
             return receipt
 
         @app.post("/api/projects/{project_id}/agent-runs", status_code=202)
-        def generate(project_id: int, body: requirements.GenerateSRS, request: Request,
+        def generate(project_id: int, body: requirements.GenerateSRS | planning.GeneratePlan, request: Request,
                      tasks: BackgroundTasks):
             return submit_run(project_id, body, request, tasks)
 
@@ -193,7 +200,12 @@ def create_app():
         def read_run(project_id: int, run_id: int, request: Request):
             request.state.project_id = project_id
             with engine.begin() as conn:
-                return requirements.read_run(conn, auth.identity(conn, request), project_id, run_id)
+                user = auth.identity(conn, request)
+                requirements.leader_project(conn, user, project_id)
+                plan = plan_service.latest(conn, project_id, run_id)
+                if plan:
+                    return {**plan, "mode": "SAMPLE", "action": "GENERATE_PLAN"}
+                return requirements.read_run(conn, user, project_id, run_id)
 
         @app.get("/api/projects/{project_id}/gates")
         def pending(project_id: int, request: Request):
@@ -232,7 +244,7 @@ def create_app():
                      format: str = Query("md", pattern="^md$")):
             doc = read_documents(request, project_id, document_id)
             return Response(doc.markdown, media_type="text/markdown", headers={
-                "Content-Disposition": f'attachment; filename="SRS-v{doc.version}.md"',
+                "Content-Disposition": f'attachment; filename="{doc.kind}-v{doc.version}.md"',
                 "X-Content-Type-Options": "nosniff",
             })
 

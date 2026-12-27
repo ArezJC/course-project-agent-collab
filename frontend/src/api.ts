@@ -20,8 +20,9 @@ export type Detail = Project & {
   requirement_document_id?:number
   requirement_model?:"deepseek-flash"
   requirement_run_id?:number|null
+  planning?:Planning|null
 }
-const events=["PROJECT_CREATED","REQUIREMENT_STARTED","REQUIREMENT_ANSWERED",
+const events=["PLAN_CREATED","PLAN_REVISED","PLAN_ACCEPTED","PLAN_REJECTED","PROJECT_CREATED","REQUIREMENT_STARTED","REQUIREMENT_ANSWERED",
   "SRS_REVISED","SRS_REJECTED","SRS_ACCEPTED"] as const
 export type Item={id:string,kind:string,text:string,related_ids:string[]}
 type Spec={title:string,scope:string,items:Item[],missing_questions:[]}
@@ -71,6 +72,7 @@ export const detail = (v:unknown): v is Detail => record(v) &&
     (id(v.requirement_version) && id(v.requirement_document_id) && v.stage!=="REQUIREMENT")) && Array.isArray(v.actions) &&
   v.actions.every(str) && Array.isArray(v.members) && v.members.every(m=>record(m) &&
     id(m.id) && str(m.display_name) && str(m.resource_etag) && (m.role==="LEADER" || m.role==="MEMBER")) &&
+  (v.planning==null || validPlanning(v.planning,v.project_role,v.stage)) &&
   (v.requirement_model===undefined || v.requirement_model==="deepseek-flash") &&
   (v.requirement_run_id===undefined || v.requirement_run_id===null || id(v.requirement_run_id)) &&
   Array.isArray(v.activity) && v.activity.every(a=>record(a) &&
@@ -256,4 +258,78 @@ export function latestOnly() {
     const current=++version
     return () => current===version
   }
+}
+
+export type PlanTask={
+  id:string,title:string,type:"SOURCE"|"REPORT",delivery:string,hours:number,skills:string[],
+  assignee_id:number|null,due_at:string,
+  dependencies:{task_id:string,kind:"HARD"|"SOFT",contract_ref:string|null}[],
+  checks:{id:string,item_id:string,text:string,contribution:string}[]
+}
+export type Plan={architecture:string,interface:string,contract_ref:string,tasks:PlanTask[]}
+type Round={role:"req_analyst",candidate_version:number,round:number,verdict:"AGREE"|"REVISE",
+  batches:{batch:number,checked_ids:string[],missing:string[],verdict:"AGREE"|"REVISE"}[]}
+export type Planning={
+  pending_version?:number,published?:Plan,version?:number,documents?:{kind:string,id:number}[],
+  team?:{id:number,capacity:number,skills:string[]}[],criteria?:Record<string,string>,
+  run?:null|{run_id:number,input_revision:number,status:"SUCCEEDED"|"NEEDS_HUMAN",
+    gate_id:number|null,gate_status:"PENDING_CONFIRM"|"REJECTED"|null,feedback:string|null,
+    result:{draft:Plan,errors:string[],review:{before:Plan,rounds:Round[]}}}
+}
+
+function validPlan(v:unknown):v is Plan {
+  return record(v) && nonempty(v.architecture) && nonempty(v.interface) && nonempty(v.contract_ref) &&
+    Array.isArray(v.tasks) && v.tasks.length>0 && v.tasks.every(a=>record(a) &&
+      nonempty(a.id) && nonempty(a.title) && nonempty(a.delivery) && ["SOURCE","REPORT"].some(x=>x===a.type) &&
+      Array.isArray(a.skills) && a.skills.every(nonempty) && typeof a.hours==="number" && id(a.hours) && a.hours>=2 && a.hours<=8 &&
+      (a.assignee_id===null || id(a.assignee_id)) && nonempty(a.due_at) &&
+      Array.isArray(a.dependencies) && a.dependencies.every(d=>record(d) && nonempty(d.task_id) &&
+        (d.kind==="HARD" || d.kind==="SOFT") && (d.contract_ref===null || nonempty(d.contract_ref))) &&
+      Array.isArray(a.checks) && a.checks.length>0 && a.checks.every(c=>record(c) &&
+        nonempty(c.id) && nonempty(c.item_id) && nonempty(c.text) && nonempty(c.contribution)))
+}
+
+export function validPlanning(v:unknown,role:unknown,stage:unknown):v is Planning {
+  if(!record(v))return false
+  if(stage!=="DESIGN_PLANNING")return stage!=="REQUIREMENT" && id(v.version) && validPlan(v.published) &&
+    v.run===undefined && Array.isArray(v.documents) && v.documents.length===2 &&
+    v.documents.every(d=>record(d) && id(d.id) && (d.kind==="ARCHITECTURE" || d.kind==="WBS"))
+  if(role==="TEACHER")return id(v.pending_version) && Object.keys(v).length===1
+  if(role!=="LEADER" || !record(v.criteria) || !Object.values(v.criteria).every(nonempty) ||
+    !Array.isArray(v.team) || !v.team.every(m=>record(m) && id(m.id) && tokens(m.capacity) &&
+      Array.isArray(m.skills) && m.skills.every(nonempty))) return false
+  const run=v.run, ids=Object.keys(v.criteria)
+  if(run===null)return true
+  if(!record(run) || !id(run.run_id) || !id(run.input_revision) || !record(run.result) ||
+    !validPlan(run.result.draft) || !Array.isArray(run.result.errors) || !run.result.errors.every(nonempty) ||
+    !record(run.result.review) || !validPlan(run.result.review.before))return false
+  const rounds=run.result.review.rounds
+  if(!Array.isArray(rounds) || rounds.length<1 || rounds.length>2)return false
+  for(const [i,r] of rounds.entries()){
+    if(!record(r) || r.role!=="req_analyst" || r.round!==i+1 || r.candidate_version!==run.input_revision ||
+      !Array.isArray(r.batches) || !r.batches.length || r.batches.length!==Math.ceil(ids.length/8))return false
+    const checked:string[]=[]
+    let missing=false
+    for(const [j,b] of r.batches.entries()){
+      if(!record(b) || b.batch!==j+1 || !Array.isArray(b.checked_ids) || !b.checked_ids.length ||
+        !b.checked_ids.every(nonempty) || b.checked_ids.length>8 ||
+        (j<r.batches.length-1 && b.checked_ids.length!==8) || !Array.isArray(b.missing) ||
+        b.missing.some(k=>!Array.isArray(b.checked_ids) || !b.checked_ids.includes(k)) ||
+        b.verdict!==(b.missing.length?"REVISE":"AGREE"))return false
+      checked.push(...b.checked_ids)
+      missing ||= b.missing.length>0
+    }
+    if(r.verdict!==(missing?"REVISE":"AGREE") || checked.length!==ids.length ||
+      new Set(checked).size!==ids.length || !ids.every(k=>checked.includes(k)))return false
+  }
+  if(run.status==="NEEDS_HUMAN")return run.gate_id===null && run.gate_status===null && run.result.errors.length>0
+  return run.status==="SUCCEEDED" && id(run.gate_id) && !run.result.errors.length &&
+    rounds.at(-1).verdict==="AGREE" && ((run.gate_status==="PENDING_CONFIRM" && run.feedback===null) ||
+      (run.gate_status==="REJECTED" && nonempty(run.feedback)))
+}
+
+export function planDecision(v:unknown):v is {gate_id:number,draft_version:number,decision:string} {
+  return record(v) && id(v.gate_id) && id(v.draft_version) && id(v.stage_version) &&
+    ((v.decision==="ACCEPT" && v.stage==="DEVELOPMENT" && v.plan_version===v.draft_version && id(v.task_count)) ||
+     (v.decision==="REJECT" && v.stage==="DESIGN_PLANNING"))
 }

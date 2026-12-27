@@ -27,12 +27,19 @@ def pending(conn, project):
         raise HTTPException(403, "LEADER_REQUIRED")
     row = conn.execute(text("""
         SELECT id AS gate_id,run_id,gate_kind,draft_version,status FROM workflow_gates
-        WHERE project_id=:pid AND gate_kind='SRS' AND status='PENDING_CONFIRM'
+        WHERE project_id=:pid AND status='PENDING_CONFIRM'
     """), {"pid": project.id}).mappings().first()
     if not row:
         return []
     if project.project_role == "TEACHER":
         return [dict(row)]
+    if row.gate_kind == "PLAN":
+        gate = conn.execute(text("""
+            SELECT id AS gate_id,run_id,gate_kind,draft_version,status,draft,review,feedback
+            FROM workflow_gates WHERE project_id=:pid AND id=:gid
+        """), {"pid": project.id, "gid": row.gate_id}).mappings().one()
+        return [{**gate,
+            "draft": json.loads(gate.draft), "review": json.loads(gate.review)}]
     return [for_run(conn, project.id, row.run_id)]
 
 
@@ -108,14 +115,31 @@ def decide(conn, project, user, gid, body, key, digest, previous):
             raise HTTPException(409, "IDEMPOTENCY_MISMATCH")
         return json.loads(receipt.decision_result)
 
-    gate = check_target(conn, project, gid, body.draft_version, previous)
+    from . import plan_service
+    gate = conn.execute(text("""
+        SELECT id,run_id,draft_version,status,draft,review FROM workflow_gates
+        WHERE project_id=:pid AND id=:gid AND gate_kind='PLAN' FOR UPDATE
+    """), params).mappings().first()
+    is_plan = gate is not None
+    if is_plan:
+        current = plan_service.latest(conn, project.id)
+        if (project.stage != "DESIGN_PLANNING" or gate.draft_version != body.draft_version
+                or not current or current["run_id"] != gate.run_id or current["status"] != "SUCCEEDED"
+                or current["input_revision"] != gate.draft_version):
+            raise HTTPException(409, "DRAFT_VERSION_CONFLICT")
+    else:
+        gate = check_target(conn, project, gid, body.draft_version, previous)
     if gate.status != "PENDING_CONFIRM":
         raise HTTPException(409, "DRAFT_VERSION_CONFLICT")
     accept = body.decision == "ACCEPT"
-    if accept:
+    extra = {}
+    if accept and is_plan:
+        extra = plan_service.dispatch(conn, project, gate, params)
+    elif accept:
         freeze(conn, gate, params, previous.mode)
-    result = {"gate_id": gid, "draft_version": gate.draft_version, "decision": body.decision,
-              "stage": "DESIGN_PLANNING" if accept else project.stage,
+    target = "DEVELOPMENT" if is_plan else "DESIGN_PLANNING"
+    result = {**extra, "gate_id": gid, "draft_version": gate.draft_version, "decision": body.decision,
+              "stage": target if accept else project.stage,
               "stage_version": project.stage_version + int(accept)}
     conn.execute(text("""
         UPDATE workflow_gates SET status=:status,decided_at=:now,decided_by=:uid,feedback=:feedback,
@@ -126,23 +150,23 @@ def decide(conn, project, user, gid, body, key, digest, previous):
     conn.execute(text("""
         INSERT INTO collaboration_logs(project_id,actor_type,actor_id,action,after_version,created_at)
         VALUES (:pid,'USER',:uid,:event,:version,:now)
-    """), {**params, "event": "SRS_ACCEPTED" if accept else "SRS_REJECTED",
+    """), {**params, "event": ("PLAN" if is_plan else "SRS") + ("_ACCEPTED" if accept else "_REJECTED"),
            "version": gate.draft_version})
     return result
 
 
 def documents(conn, pid, doc_id=None):
     sql = """
-        SELECT d.id,d.kind,d.version,v.title FROM documents d
+        SELECT d.id,d.kind,COALESCE(d.plan_version,d.version) AS version,v.title FROM documents d
         JOIN requirement_versions v ON v.project_id=d.project_id AND v.version=d.version
-        WHERE d.project_id=:pid AND d.kind='SRS'
+        WHERE d.project_id=:pid AND d.kind IN ('SRS','ARCHITECTURE','WBS')
     """
     if doc_id is None:
         return conn.execute(text(sql + " ORDER BY d.version DESC"), {"pid": pid}).mappings().all()
     row = conn.execute(text("""
-        SELECT d.id,d.kind,d.version,d.markdown,v.title FROM documents d
+        SELECT d.id,d.kind,COALESCE(d.plan_version,d.version) AS version,d.markdown,v.title FROM documents d
         JOIN requirement_versions v ON v.project_id=d.project_id AND v.version=d.version
-        WHERE d.project_id=:pid AND d.id=:did AND d.kind='SRS'
+        WHERE d.project_id=:pid AND d.id=:did AND d.kind IN ('SRS','ARCHITECTURE','WBS')
     """), {"pid": pid, "did": doc_id}).mappings().first()
     if not row:
         raise HTTPException(404, "NOT_FOUND")

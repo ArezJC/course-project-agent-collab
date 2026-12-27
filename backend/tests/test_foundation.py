@@ -324,7 +324,8 @@ def test_sample_validation_and_stage(api, engine):
     assert c.post(path, json=RUN).status_code == 400
     assert c.post(path, content="{}").status_code == 415
     assert c.post(path, json=RUN, headers={"X-CSRF-Token": "wrong"}).status_code == 403
-    for extra in ({"action": "GENERATE_PLAN"}, {"user_input": "无上下文"}, {"context_run_id": 1},
+    assert run_command(c, pid, "early-plan", action="GENERATE_PLAN").status_code == 409
+    for extra in ({"action": "UNKNOWN"}, {"user_input": "无上下文"}, {"context_run_id": 1},
                   {"user_input": "  ", "context_run_id": 1}, {"user_input": "a"*4001, "context_run_id": 1},
                   {"mode": "REAL"}, {"operator_id": 1}):
         assert run_command(c, pid, "test", **extra).status_code == 422

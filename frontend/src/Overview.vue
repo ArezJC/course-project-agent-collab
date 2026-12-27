@@ -2,12 +2,17 @@
 import { Document, Clock, User, Check, Lock } from "@element-plus/icons-vue"
 import { stages, type Detail, type OverviewData } from "./api"
 import RequirementQuestions from "./RequirementQuestions.vue"
+import PlanningPanel from "./PlanningPanel.vue"
 import SrsReview from "./SrsReview.vue"
 import { t, label, language } from "./ui"
 
 defineProps<{project:OverviewData,csrf:string}>()
 defineEmits<{refresh:[],expired:[]}>()
 function activity(action:Detail["activity"][number]["action"]){
+  if(action==="PLAN_CREATED") return t("已生成规划草案","Plan drafted")
+  if(action==="PLAN_REVISED") return t("已重新复核规划","Plan reviewed again")
+  if(action==="PLAN_REJECTED") return t("已驳回规划","Plan rejected")
+  if(action==="PLAN_ACCEPTED") return t("已确认规划并派发任务","Tasks dispatched")
   if(action==="SRS_REJECTED") return t("组长已驳回需求草案","Leader rejected the draft")
   if(action==="SRS_REVISED") return t("组长已提交草案修订","Leader submitted a revision")
   if(action==="SRS_ACCEPTED") return t("需求已锁定，进入架构与规划","Requirements locked. Planning started.")
@@ -24,6 +29,9 @@ function activity(action:Detail["activity"][number]["action"]){
       {{label(stage)}}
     </li>
   </ol>
+  <PlanningPanel v-if="project.planning" :project="project" :data="project.planning" :csrf="csrf"
+    :key="[project.id,project.stage,project.planning.run?.run_id,project.planning.run?.gate_status].join('-')"
+    @refresh="$emit('refresh')" @expired="$emit('expired')"/>
   <div class="columns">
     <section class="card">
       <h2><Document/>{{t("初始需求","Initial requirements")}}</h2>

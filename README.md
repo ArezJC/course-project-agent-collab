@@ -8,6 +8,8 @@
 
 在仓库根目录运行 `uv run --directory backend --frozen python local.py set-key`，按提示将密钥保存到不纳入 Git 的 `backend/.env`。使用 `key-status` 检查保存状态。演示启动时加 `--deepseek` 才按默认配置使用真实服务。
 
+**P0 步骤 2 · 本地规则规划** 锁定后点击“生成规划”，查看逐批反查、人员周容量与依赖。编辑后须重新复核，只有组长确认才一次创建任务并进入开发。成员可读正式规划并下载 Markdown。见[运行说明](./docs/development/local-development.md#stage-2)。
+
 后续计划由需求分析、架构与规划、开发辅助、质量与文档审查、进度督导五个智能体协作。小组通过 GitHub 或 Gitee 绑定仓库，按提交版本送审源码，报告支持 DOCX 与 PDF。教师结合任务证据与集成结果进行验收。
 
 [H2.1 设计变更](./docs/development/00-decisions.md#cr-009)将系统管理后台纳入 P1。教师和学生使用前台。仅系统管理员可维护师生账号、平台权限、院系资料与智能体配置，查看监控、用量、系统日志和操作审计。该后台尚未实现。

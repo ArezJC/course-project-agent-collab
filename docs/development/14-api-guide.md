@@ -134,3 +134,13 @@ GET /api/admin/usage 仅管理员可读。按时间窗与角色汇总尝试数�
 - 需求分析师生成 1 至 3 个问题。收齐回答后生成 F1、N1、A1、A2，服务端固定引用关系。规划角色独立检查同版条目，首次 REVISE 允许修订复审一次，只有最终 AGREE 且覆盖全部条目才写入待确认门禁并标为 SUCCEEDED。组长手动修订从规划复核开始。
 - FAILED 不发布草案。限额、超时、用量未知、无效输出或权限变化均停止，不自动重发。组长核对后可发起新运行，正文沿用 GENERATE_SRS，指定失败运行的 context_run_id、原模型和 user_input 为“重新尝试”，使用新请求键。复用相同请求键仅查询原命令当前状态。确认、驳回和正式文档读取沿用原接口，不调用模型。
 - 复核 ESCALATE 或二次 REVISE 时返回 NEEDS_HUMAN，仅组长可读 result.dispute（before 原稿、draft 当前稿、rounds 各轮依据和意见）。不生成门禁。以最新运行编号和具体取舍理由补答，原样“重新尝试”返回 422 CLARIFICATION_REQUIRED。新运行按上一候选版本加一，结合最后一轮意见、争议稿和补答重新生成并复核。历史运行保留原证据，只有通过新复核才进入待确认。
+
+<a id="stage-2"></a>
+### 步骤 2 · 规划与派发（演示）
+
+P 为 /api/projects/{project_id}。沿用会话、同源、CSRF 和 Idempotency-Key。仅演示模式注册，规划不接受 model、角色、复核结论或任务状态。
+
+- 组长在 DESIGN_PLANNING 对 P/agent-runs POST `{"action":"GENERATE_PLAN"}` 得 202，通过 P/agent-runs/{run_id} 或项目详情 planning.run 读取结果。编辑仍使用 GENERATE_PLAN，增加 context_run_id 和完整 draft，必须同时提供。每次编辑按新输入版本重新检查，旧门禁 SUPERSEDED。相同请求键和内容只重放，换内容 409。
+- draft 包含 architecture、interface、contract_ref 和 tasks。任务包含 id、title、type、delivery（SOURCE 相对路径或 REPORT 章节）、skills、hours、assignee_id（可空）、due_at（UTC 日期）、dependencies（task_id、kind、contract_ref）和 checks（id、text、item_id、contribution）。任务号为 T 加正整数，局部检查号如 T1-C1。硬依赖契约为空，软依赖必须引用本版契约。两种边一起查环。
+- 需求角色从冻结 ACCEPTANCE 条目独立分批，每批最多 8 项，演示上限 512 项、128 个任务。首稿先安排主场景，按意见补其余检查后至多复审一次。组长的编辑原样重审。结构错误如工时越界返回 422；可编辑问题如漏项、容量不足、错误成员或依赖环记录 NEEDS_HUMAN、result.errors 和条目意见，无待决。校验覆盖编号与引用，不评价自然语言语义。样例无模型调用预算或需续查的网络批次。
+- 通过后 GET P/gates 返回 PLAN 待决，教师仅摘要，组员不可读未确认稿。向 P/gates/{gate_id}/decision 提交 draft_version、decision（ACCEPT 或 REJECT，驳回附 feedback）。确认重校成员、冻结条目、轮次、批次、图和正文，过期或证据不全 409。成功返回阶段 DEVELOPMENT、plan_version 和 task_count。项目详情 planning.published 展示已派发快照，P/documents 可读 SRS、ARCHITECTURE、WBS。

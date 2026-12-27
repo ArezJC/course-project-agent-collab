@@ -47,3 +47,9 @@
 3. 数据变更遵循[升级与还原](./19-verification-ops.md)。验收时检查跨组外键、唯一冲突、撤权、两人并发、重启后租约接管和孤立文件。日志仅保留统计需要的责任、截止、估时与版本快照。
 
 [0004_model_usage](../../backend/migrations/versions/0004_model_usage.py) 新增 model_jobs、model_budgets 和 model_attempts。作业绑定同项目的 agent_runs，保存服务配置摘要、模型名、阶段版本、截止时间、业务上下文和失败码。预算主键为 UTC 月首日期和范围编号，全局编号 0，项目取项目主键。按全局、项目顺序同事务预留。每个运行的尝试号唯一，结算锁定原尝试，未知用量保留额度，迟到用量归原周期。模型密钥、完整请求和供应商原始响应均不入库。降级会丢失计量与作业信息，不应对保留真实运行的数据库直接降级。
+
+### 0005_planning · 步骤 2 演示落库
+
+保留 0001～0004。project_members 增加 weekly_hours（项目内周容量，默认 8）、skills（技能数组，空值按无标签处理）。agent_runs 以 arch_planner 单独递增 input_revision，result 保留人员快照、阶段版本、需求版本、候选、各轮意见与阻断原因。workflow_gates 新增 PLAN 类型实例，沿用活动槽和裁决回执。
+
+plan_versions 以项目及候选版本为主键，同项目同一需求版最多一批。tasks 保存初始快照、任务号、期限（UTC 截止日末）、工时、可空成员及 TODO 状态。task_dependencies 对项目内两个任务建复合外键，SOFT 引用本次接口。task_requirements 以局部检查编号绑定冻结条目与贡献。documents.version 沿用所属需求版本，新增 plan_version 关联计划，查询架构和 WBS 时返回实际计划版本。派发与以上写入、阶段变化、审计、回执使用同一事务。

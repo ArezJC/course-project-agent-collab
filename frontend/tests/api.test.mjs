@@ -151,3 +151,37 @@ test("争议只用于补答，不能混入通过结论、缺项或伪造角色",
     assert.equal(api.requirementRun(run),false)
   }
 })
+
+test("反向复核按版本与验收集合校验，教师只看待决摘要",()=>{
+  const draft={architecture:"表单到服务",interface:"提交",contract_ref:"demo-v1",tasks:[{
+    id:"T1",title:"表单",type:"SOURCE",delivery:"src/Form.vue",skills:["Vue"],
+    hours:4,due_at:"2027-01-01",assignee_id:null,dependencies:[],
+    checks:[{id:"T1-C1",item_id:"A1",text:"成功",contribution:"显示编号"},
+      {id:"T1-C2",item_id:"A2",text:"冲突",contribution:"显示原因"}]}]}
+  const batch={batch:1,checked_ids:["A1","A2"],missing:[],verdict:"AGREE"}
+  const round={round:1,role:"req_analyst",candidate_version:3,batches:[batch],verdict:"AGREE"}
+  const data={criteria:{A1:"成功",A2:"冲突"},team:[],run:{run_id:9,input_revision:3,status:"SUCCEEDED",
+    gate_id:8,gate_status:"PENDING_CONFIRM",feedback:null,
+    result:{draft,errors:[],review:{before:draft,rounds:[round]}}}}
+  const valid=()=>api.validPlanning(data,"LEADER","DESIGN_PLANNING")
+  assert.ok(valid())
+  assert.ok(api.validPlanning({pending_version:3},"TEACHER","DESIGN_PLANNING"))
+  assert.equal(api.validPlanning(data,"TEACHER","DESIGN_PLANNING"),false)
+  assert.equal(api.validPlanning(data,"MEMBER","DESIGN_PLANNING"),false)
+  round.candidate_version=2
+  assert.equal(valid(),false)
+  round.candidate_version=3
+  batch.checked_ids=["A2","A2"]
+  assert.equal(valid(),false)
+  round.batches=[]
+  assert.equal(valid(),false)
+})
+
+test("派发回执必须对应当前草案和开发阶段",()=>{
+  const receipt={decision:"ACCEPT",gate_id:7,draft_version:2,stage_version:3,
+    stage:"DEVELOPMENT",task_count:4,plan_version:2}
+  assert.ok(api.planDecision(receipt))
+  for(const patch of [{stage:"DESIGN_PLANNING"},{task_count:0},{plan_version:1}]){
+    assert.equal(api.planDecision({...receipt,...patch}),false)
+  }
+})

@@ -129,10 +129,19 @@ npm --prefix frontend run build
 uv run --directory backend --frozen python local.py check
 ~~~
 
-`check` 在独立的 `APP_ENV=test`、名称以 `_test` 结尾的 MySQL 空库执行 Alembic 和 pytest，不连接正在演示的库。初始迁移为 `0001_foundation`，`0002_requirement_runs` 增加样例追问记录，`0003_srs` 增加草案与正式文档，`0004_model_usage` 增加模型作业及计量。前端构建包含 vue-tsc 类型检查。图册内的 U01 明暗两张图片为登录页校园插图的来源，构建时需保留该目录。
+`check` 在独立的 `APP_ENV=test`、名称以 `_test` 结尾的 MySQL 空库执行 Alembic 和 pytest，不连接正在演示的库。初始迁移为 `0001_foundation`，`0002_requirement_runs` 增加样例追问记录，`0003_srs` 增加草案与正式文档，`0004_model_usage` 增加模型作业及计量，`0005_planning` 增加成员容量和计划派发。前端构建包含 vue-tsc 类型检查。图册内的 U01 明暗两张图片为登录页校园插图的来源，构建时需保留该目录。
 
 仅检查启动器时可运行 `uv run --directory backend --frozen python -m pytest -q tests/test_local.py`。这些单元测试模拟 Docker 调用，不能替代真实 MySQL 验证。
 
 前端热更新可在两个终端分别运行 `uv run --directory backend --frozen python local.py api` 和 `npm --prefix frontend run dev`，浏览器访问 [Vite 开发地址](http://127.0.0.1:5173/)。改端口时将后端的 `--port` 与前端环境变量 `API_PORT` 对齐，将后端的 `--web-port` 与 Vite 的 `--port` 对齐。并行演示请用独立浏览器配置文件，避免同一主机不同端口共享 Cookie。
 
 标准服务入口为 `backend` 下的 `uv run --frozen uvicorn app.main:create_app --factory --no-access-log`。运行和 Alembic 通过环境变量读取 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`，主机和端口默认为 127.0.0.1 和 3306。使用专属空库和迁移账号执行 `uv run --frozen alembic upgrade head`，运行账号单独配置。标准模式设置 `APP_MODE=standard`、`APP_ORIGIN` 为完整 HTTPS 来源（不带尾部斜杠）。不注册演示登录路由，不接受演示账号。标准部署需另行配置同源代理、TLS 和独立账号。步骤 0 未提供正式账户管理、生产部署或恢复验收。
+
+<a id="stage-2"></a>
+### 步骤 2 · 本地规则规划与派发
+
+使用上述演示启动方式和虚构组长会话，无需密钥。锁定设备预约 SRS 后打开项目概览。即使开启 DeepSeek 需求演示，规划仍是 SAMPLE，不向外发送计划和成员数据。演示用服务端模板，按“预约”关键词选择预约示例，其余走通用记录示例，不能替代人工语义核对。
+
+1. 点击“生成规划”，核对需求角色首轮指出 A2、第二轮覆盖 A1 和 A2。左侧切换任务，右侧按验收项查看检查编号及周容量。每个有效项目成员默认每周 8 小时，未填写技能时按剩余容量、编号排序。按 UTC 周一分周，按截止周归集本项目本批工时。容量不足的任务留空。
+2. 点击“编辑并重审”，修改责任人、局部检查或依赖后提交。将 T1 设为依赖 T3 将出现环，无法确认。修正后再次提交。驳回需填写理由，组长可对驳回稿再编辑。编辑以整份候选为单位，旧待决立即失效。
+3. 核对任务数和未分配项，选择“派发任务”及“确认派发”。正式需求、架构和 WBS 的 Markdown 可下载。刷新后项目进入开发，显示派发时的任务快照。任务认领、移交和开发阶段的任务操作由步骤 4 处理。
