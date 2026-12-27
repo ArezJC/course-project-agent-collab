@@ -132,4 +132,5 @@ GET /api/admin/usage 仅管理员可读。按时间窗与角色汇总尝试数�
 
 - POST 受理返回 202 和 run_id、mode、status。REAL 的首次追问和最后一次补答触发后台执行，QUEUED 转 RUNNING。中间补答直接返回 NEEDS_HUMAN。轮询原运行 GET 可读取 model、config_version、price_version、error_code 和 attempts。每条尝试提供序号、角色、状态、预留、实际输入输出、耗时和传输结果。estimated_cny 是按冻结的高峰非缓存单价计算的六位小数估费字符串。未取得用量时输入输出及估费为 null，零用量估费为 0.000000。
 - 需求分析师生成 1 至 3 个问题。收齐回答后生成 F1、N1、A1、A2，服务端固定引用关系。规划角色独立检查同版条目，首次 REVISE 允许修订复审一次，只有最终 AGREE 且覆盖全部条目才写入待确认门禁并标为 SUCCEEDED。组长手动修订从规划复核开始。
-- FAILED 不发布草案。限额、超时、用量未知、无效输出、权限变化或争议未解决均停止，不自动重发。组长核对后可发起新运行，正文沿用 GENERATE_SRS，指定失败运行的 context_run_id、原模型和 user_input 为“重新尝试”，使用新请求键。复用相同请求键仅查询原命令当前状态。确认、驳回和正式文档读取沿用原接口，不调用模型。
+- FAILED 不发布草案。限额、超时、用量未知、无效输出或权限变化均停止，不自动重发。组长核对后可发起新运行，正文沿用 GENERATE_SRS，指定失败运行的 context_run_id、原模型和 user_input 为“重新尝试”，使用新请求键。复用相同请求键仅查询原命令当前状态。确认、驳回和正式文档读取沿用原接口，不调用模型。
+- 复核 ESCALATE 或二次 REVISE 时返回 NEEDS_HUMAN，仅组长可读 result.dispute（before 原稿、draft 当前稿、rounds 各轮依据和意见）。不生成门禁。以最新运行编号和具体取舍理由补答，原样“重新尝试”返回 422 CLARIFICATION_REQUIRED。新运行按上一候选版本加一，结合最后一轮意见、争议稿和补答重新生成并复核。历史运行保留原证据，只有通过新复核才进入待确认。

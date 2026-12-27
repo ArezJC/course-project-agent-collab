@@ -195,8 +195,49 @@ def test_review_coverage(case):
     assert r["error_code"] == "INVALID_REVIEW" and not r["gate"]
     replies.extend([DRAFT, REVISE, DRAFT, REVISE])
     stopped = run("retry", r, "重新尝试")
-    assert stopped["error_code"] == "REVIEW_UNRESOLVED" and len(stopped["attempts"]) == 4
+    assert stopped["status"] == "NEEDS_HUMAN" and len(stopped["attempts"]) == 4
     assert not stopped["gate"]
+    dispute = stopped["result"]["dispute"]
+    assert [r["verdict"] for r in dispute["rounds"]] == ["REVISE", "REVISE"]
+    assert dispute["rounds"][1]["findings"] == REVISE["findings"]
+
+
+@pytest.mark.parametrize("escalate", [True, False])
+def test_dispute_resume(case, engine, escalate):
+    c, pid, path, run, calls, replies, cfg = case
+    revised = {**DRAFT, "A2": "检查唯一编号和记录数"}
+    replies.extend([ASK, DRAFT])
+    replies.extend([{**OK, "verdict": "ESCALATE"}] if escalate else [REVISE, revised, REVISE])
+    r = run("answer", run("ask"))
+    assert r["status"] == "NEEDS_HUMAN" and not r["gate"] and not replies
+    url = path + "/agent-runs/" + str(r["run_id"])
+    assert client(create_app(), "leader").get(url).json() == r
+    assert client(create_app(), "member").get(url).status_code == 404
+    with engine.begin() as db:
+        db.execute(text("INSERT INTO project_members(project_id,user_id,role) VALUES (:p,2,'MEMBER')"),
+                   {"p": pid})
+    try:
+        assert client(create_app(), "member").get(url).status_code == 403
+    finally:
+        with engine.begin() as db:
+            db.execute(text("UPDATE project_members SET active=0 WHERE project_id=:p AND user_id=2"),
+                       {"p": pid})
+    assert c.get(path + "/gates").json() == []
+    dispute = r["result"]["dispute"]
+    assert dispute["before"]["items"][-1]["text"] == DRAFT["A2"]
+    assert dispute["draft"]["items"][-1]["text"] == (DRAFT if escalate else revised)["A2"]
+    params = {"context_run_id": r["run_id"], "model": MODEL}
+    assert run_command(c, pid, "bypass", **params, user_input="重新尝试").status_code == 422
+    replies.extend([revised, OK])
+    reason = "只接受一条有效预约，以成功编号核对"
+    accepted = run("clarify", r, reason)
+    assert accepted["gate"]["draft_version"] == 2 and "dispute" not in accepted["result"]
+    data = json.loads(calls[-2]["messages"][1]["content"])
+    assert data["draft"] == dispute["draft"] and data["review"] == dispute["rounds"][-1]
+    assert data["answers"][-1]["answer"] == reason
+    assert run("clarify", r, reason) == accepted and not replies
+    assert run_command(c, pid, "stale", **params, user_input=reason).status_code == 409
+    assert decision(c, path, accepted["gate"]).status_code == 200
 
 
 def test_expired_job(case, engine, monkeypatch):

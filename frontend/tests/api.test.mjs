@@ -133,3 +133,21 @@ test("真实模型必须显式选择，失败用量未知时不得伪装已结�
   assert.equal(api.requirementRun({...failed,attempts:[{...a,state:"SETTLED"}]}),false)
   assert.equal(api.requirementRun({...failed,mode:"SAMPLE"}),false)
 })
+
+test("争议只用于补答，不能混入通过结论、缺项或伪造角色",()=>{
+  const items=["F1","N1","A1","A2"].map((id,i)=>({id,text:"预约",
+    kind:["FUNCTIONAL","CONSTRAINT","ACCEPTANCE","ACCEPTANCE"][i],
+    related_ids:["F1","N1"].slice(0,Math.min(2,i))}))
+  const draft={title:"预约",scope:"设备",items,missing_questions:[]}
+  const round={role:"arch_planner",round:1,candidate_version:1,verdict:"ESCALATE",
+    checked_ids:items.map(x=>x.id),summary:"需确认",findings:[]}
+  const dispute={before:draft,draft,rounds:[round]}
+  const run={mode:"REAL",model:"deepseek-flash",error_code:null,status:"NEEDS_HUMAN",run_id:2,
+    input_revision:2,context_run_id:1,result:{answers:[],missing_questions:["请说明理由"],dispute},
+    attempts:[{attempt_no:1,role_code:"arch_planner",reserved:128,state:"SETTLED",input_tokens:11,output_tokens:8}]}
+  assert.ok(api.requirementRun(run))
+  for(const invalid of [{role:"leader"},{verdict:"AGREE"},{checked_ids:["F1"]},{round:2}]) {
+    dispute.rounds=[{...round,...invalid}]
+    assert.equal(api.requirementRun(run),false)
+  }
+})

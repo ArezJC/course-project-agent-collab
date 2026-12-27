@@ -11,6 +11,7 @@ const answer=ref(""),busy=ref(false),error=ref(""),rid=ref("")
 const length=computed(()=>Array.from(answer.value.trim()).length)
 const pending=computed(()=>props.run?.result.missing_questions ?? [])
 const answers=computed(()=>props.run?.result.answers ?? [])
+const dispute=computed(()=>props.run?.result.dispute)
 const real=computed(()=>props.run?props.run.mode==="REAL":!!props.model)
 const failed=computed(()=>props.run?.status==="FAILED")
 const running=computed(()=>props.run?.status==="QUEUED" || props.run?.status==="RUNNING")
@@ -93,6 +94,20 @@ async function submit(){
         <template v-else>{{a.state==="UNKNOWN"?t("用量未知，保留额度","Usage unknown, held"):t("已预留","Reserved")}} {{a.reserved}} tokens</template>
       </li>
     </ul>
+    <section v-if="dispute" class="answers">
+      <h3>{{t("复核有分歧，请补充后重审","Clarification required before another review")}}</h3>
+      <div v-for="r in dispute.rounds" :key="r.round">
+        <h4>{{t("复核轮次","Round")}} {{r.round}} · {{r.verdict}}</h4>
+        <p>{{r.summary}}</p>
+        <p v-for="(f,i) in r.findings" :key="i">{{f.item_id}} · {{f.issue}} — {{f.suggestion}}</p>
+        <details>
+          <summary>{{t("查看本轮草案","Show this draft")}}</summary>
+          <p v-for="item in (r.round===1?dispute.before:dispute.draft).items" :key="item.id">
+            {{item.id}} · {{item.text}}
+          </p>
+        </details>
+      </div>
+    </section>
     <p v-if="running" role="status">{{t("DeepSeek 正在处理，结果会自动更新。","DeepSeek is working. This view updates automatically.")}}</p>
     <div v-else-if="run?.status==='SUCCEEDED'" role="status" class="complete">
       <h3><CircleCheck/>{{t("补答已保存","Answers saved")}}</h3>
@@ -128,7 +143,7 @@ async function submit(){
       </ElButton>
       <ElButton v-else type="primary" native-type="submit" :loading="busy"
         :disabled="busy || (!!run && !failed && (!length || length>4000))">
-        {{error?t("重试","Retry"):failed?t("重新发送","Send again"):run?t("提交补答","Submit answer"):t("开始需求追问","Start questions")}}
+        {{error?t("重试","Retry"):failed?t("重新发送","Send again"):dispute?t("补充并重新复核","Clarify and review"):run?t("提交补答","Submit answer"):t("开始需求追问","Start questions")}}
       </ElButton>
     </form>
   </section>

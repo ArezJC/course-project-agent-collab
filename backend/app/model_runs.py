@@ -14,6 +14,12 @@ from .metering import ModelStop
 
 def enqueue(conn, cfg, project, rid, previous, prior, changes, result):
     context = {"version": 1, "ask": previous is None}
+    if previous and previous.status == "NEEDS_HUMAN":
+        dispute = json.loads(previous.result).get("dispute")
+        if dispute:
+            last = dispute["rounds"][-1]
+            context.update(version=last["candidate_version"] + 1,
+                           reconsider={"draft": dispute["draft"], "review": last})
     if previous and previous.status == "FAILED":
         context = json.loads(conn.scalar(text("SELECT context FROM model_jobs WHERE run_id=:r"),
                                          {"r": previous.run_id}))
@@ -39,6 +45,8 @@ def enqueue(conn, cfg, project, rid, previous, prior, changes, result):
         try:
             # 在接受补答或替换旧草案的事务内预检，超限则整笔回滚。
             provider.payload(cfg, model_srs.CHECK, data)
+            if "reconsider" in context:
+                provider.payload(cfg, model_srs.WRITE, {**data, **context["reconsider"]})
         except ModelStop as exc:
             raise HTTPException(422, str(exc)) from None
     conn.execute(text("""
@@ -159,7 +167,17 @@ def process(engine, rid, cfg):
         status = "NEEDS_HUMAN"
     else:
         draft, evidence = model_srs.generate(call, project, result["answers"], context)
-        status = "SUCCEEDED"
+        if evidence["rounds"][-1]["verdict"] == "AGREE":
+            status = "SUCCEEDED"
+        else:
+            dispute = {"before": evidence["before"], "draft": draft, "rounds": evidence["rounds"]}
+            material = json.dumps(dispute, ensure_ascii=False)
+            if provider.SENSITIVE.search(material) or cfg.secret in material:
+                raise ModelStop("INVALID_OUTPUT")
+            result["dispute"] = dispute
+            result["missing_questions"] = [
+                f"第 {context['version']} 版复核仍有分歧，请说明取舍理由和需要修订的具体规则。"]
+            status = "NEEDS_HUMAN"
     with engine.begin() as conn:
         current(conn, job, cfg)
         if status == "SUCCEEDED":

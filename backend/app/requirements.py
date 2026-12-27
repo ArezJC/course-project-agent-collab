@@ -59,6 +59,8 @@ def question_result(project, previous, answer, real):
     if previous:
         result = json.loads(previous.result)
         question = result["missing_questions"].pop(0)
+        if result.pop("dispute", None) and answer == "重新尝试":
+            raise HTTPException(422, "CLARIFICATION_REQUIRED")
         result["answers"].append({"question": question, "answer": answer})
         return result
 

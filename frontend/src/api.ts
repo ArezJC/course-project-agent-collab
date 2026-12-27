@@ -25,6 +25,10 @@ const events=["PROJECT_CREATED","REQUIREMENT_STARTED","REQUIREMENT_ANSWERED",
   "SRS_REVISED","SRS_REJECTED","SRS_ACCEPTED"] as const
 export type Item={id:string,kind:string,text:string,related_ids:string[]}
 type Spec={title:string,scope:string,items:Item[],missing_questions:[]}
+type Dispute={before:Spec,draft:Spec,rounds:Array<{
+  role:"arch_planner",round:number,candidate_version:number,verdict:"REVISE"|"ESCALATE",
+  summary:string,checked_ids:string[],findings:{item_id:string,issue:string,suggestion:string}[]
+}>}
 export type GateSummary={gate_id:number,run_id:number,gate_kind:"SRS",draft_version:number,status:"PENDING_CONFIRM"}
 type Advice={role:"arch_planner",candidate_version:number,round:number,checked_ids:string[],
   verdict:"AGREE"|"REVISE",summary:string}
@@ -41,7 +45,7 @@ export type RequirementRun = RunReceipt & {
   input_revision:number, context_run_id:number|null
   model?:"deepseek-flash", error_code?:string|null, attempts?:Attempt[]
   gate?:Gate|null
-  result:{missing_questions:string[],answers:{question:string,answer:string}[]}
+  result:{missing_questions:string[],answers:{question:string,answer:string}[],dispute?:Dispute}
 }
 export type Draft = {course_id:number,title:string,initial_requirement:string}
 
@@ -125,12 +129,26 @@ function realRun(v:Record<string,unknown>) {
     (v.status!=="SUCCEEDED" || (v.attempts.at(-1)?.role_code==="arch_planner" &&
       v.attempts.every(a=>a.state==="SETTLED")))
 }
+function validDispute(v:unknown):v is Dispute {
+  if(!record(v) || !spec(v.before) || !spec(v.draft) || !Array.isArray(v.rounds)) return false
+  const rounds=v.rounds
+  return (rounds.length===1 || rounds.length===2) && rounds.every((r,i)=>
+    record(r) && r.role==="arch_planner" && r.round===i+1 && id(r.candidate_version) &&
+    r.candidate_version===rounds[0].candidate_version && nonempty(r.summary) &&
+    Array.isArray(r.checked_ids) && r.checked_ids.length===4 && r.checked_ids.every((k,j)=>k===itemIds[j]) &&
+    Array.isArray(r.findings) && r.findings.length<=8 &&
+    r.findings.every(f=>record(f) && itemIds.some(k=>k===f.item_id) && nonempty(f.issue) && nonempty(f.suggestion)) &&
+    ((r.verdict==="ESCALATE" && i===rounds.length-1) ||
+     (r.verdict==="REVISE" && rounds.length===2 && r.findings.length>0)))
+}
 export const requirementRun = (v:unknown): v is RequirementRun => record(v) &&
   id(v.input_revision) && (v.context_run_id===null || id(v.context_run_id)) &&
   record(v.result) && Array.isArray(v.result.missing_questions) &&
   v.result.missing_questions.every(nonempty) && Array.isArray(v.result.answers) &&
   v.result.answers.every(a=>record(a) && nonempty(a.question) && nonempty(a.answer)) &&
   (v.mode!=="REAL" || realRun(v)) &&
+  (v.result.dispute===undefined || (v.mode==="REAL" && v.status==="NEEDS_HUMAN" &&
+    v.result.missing_questions.length===1 && validDispute(v.result.dispute))) &&
   (v.gate==null?(v.mode==="REAL" ? Number(v.input_revision)>=v.result.answers.length+1 :
     v.input_revision===v.result.answers.length+1):
     (v.status==="SUCCEEDED" && validGate(v.gate) && v.gate.review.mode===v.mode && v.gate.run_id===v.run_id &&

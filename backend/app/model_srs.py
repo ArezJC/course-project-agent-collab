@@ -89,7 +89,7 @@ def generate(call, project, answers, context):
     if "draft" in context:
         draft = srs.Draft.model_validate(context["draft"])
     else:
-        draft = call("req_analyst", WRITE, source, Content).draft(project)
+        draft = call("req_analyst", WRITE, {**source, **context.get("reconsider", {})}, Content).draft(project)
     evidence = {"mode": "REAL", "author": "req_analyst", "before": draft.model_dump(),
                 "rounds": [], "feedback": feedback}
     for number in (1, 2):
@@ -100,5 +100,6 @@ def generate(call, project, answers, context):
             validate(draft, version, evidence)
             return draft.model_dump(), evidence
         if number == 2 or review.verdict == "ESCALATE":
-            raise ModelStop("REVIEW_UNRESOLVED")
+            # 只交回已经通过结构校验的候选与复核记录，不授予确认权。
+            return draft.model_dump(), evidence
         draft = call("req_analyst", WRITE, {**data, "review": review.model_dump()}, Content).draft(project)
