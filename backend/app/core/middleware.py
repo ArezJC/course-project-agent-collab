@@ -21,7 +21,9 @@ def register_middleware(app: FastAPI, settings: Settings) -> None:
             ):
                 response = failure(request, 403, "ORIGIN_DENIED")
             elif (request.method in ("POST", "PUT") and (
-                  request.url.path in ("/api/auth/login", "/api/projects")
+                  request.url.path in ("/api/auth/login", "/api/projects", "/api/courses", "/api/me/profile")
+                  or "/enrollments/" in request.url.path
+                  or request.url.path.endswith(("/policy", "/transfers", "/assignee", "/start"))
                   or (settings.demo and request.url.path.endswith(("/agent-runs", "/decision", "/revisions",
                       "/repository", "/repository/authorizations", "/repository/captures"))))
                   and request.headers.get("content-type", "").partition(";")[0].strip().lower()

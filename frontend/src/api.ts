@@ -13,6 +13,7 @@ export type Project = {
 }
 export type Detail = Project & {
   initial_requirement:string
+  assistance_policy?:"OFF"|"SCAFFOLD_ONLY"|"FULL"
   members:{id:number, display_name:string, role:"LEADER"|"MEMBER", resource_etag:string}[]
   activity:{action:typeof events[number],created_at:string}[]
   actions:string[]
@@ -68,6 +69,7 @@ export const project = (p:unknown): p is Project => record(p) && id(p.id) && id(
   ["LEADER","MEMBER","TEACHER"].some(r=>r===p.project_role)
 export const list = (v:unknown): v is Project[] => Array.isArray(v) && v.every(project)
 export const detail = (v:unknown): v is Detail => record(v) &&
+  (v.assistance_policy===undefined || ["OFF","SCAFFOLD_ONLY","FULL"].some(mode=>v.assistance_policy===mode)) &&
   str(v.initial_requirement) && (v.requirement_version===null ||
     (id(v.requirement_version) && id(v.requirement_document_id) && v.stage!=="REQUIREMENT")) && Array.isArray(v.actions) &&
   v.actions.every(str) && Array.isArray(v.members) && v.members.every(m=>record(m) &&
@@ -183,7 +185,7 @@ export async function request<T>(path:string, valid:(v:unknown)=>v is T, write?:
   }
   const response = await fetch(path, {
     headers, method:write ? write.method ?? "POST":"GET", credentials:"same-origin", redirect:"error",
-    body:JSON.stringify(write?.body), signal:AbortSignal.timeout(path.includes("/repository") ? 35000 : 15000),
+    body:JSON.stringify(write?.body), signal:AbortSignal.timeout((path.includes("/repository") || path.endsWith("/start")) ? 35000 : 15000),
   })
   let rid=response.headers.get("X-Request-ID") ?? ""
   let data:unknown = null
@@ -357,3 +359,35 @@ export const repository=(v:unknown):v is Repository=>record(v) && (v.target===nu
       typeof j.sha256==="string" && /^[a-f0-9]{64}$/.test(j.sha256) && id(j.size_bytes) && j.error_code===null :
       j.sha256===null && j.size_bytes===null && ((["RUNNING","QUEUED"].includes(j.status) && j.error_code===null)
         || (["FAILED","STALE"].includes(j.status) && nonempty(j.error_code)))))
+
+export type Policy={mode:"OFF"|"FULL"|"SCAFFOLD_ONLY",resource_etag:string}
+export type Profile={weekly_hours:number,skills:string[],resource_etag:string}
+export type Enrollment={user_id:number,display_name:string,active:boolean,can_create:boolean,resource_etag:string}
+export type Transfer={id:number,previous_id:number,target_id:number}
+export type Work={
+  task_id:string,title:string,task_type:"SOURCE"|"REPORT",hours:number,delivery:string,due_at:string,
+  task_version:number,status:string,assignee_id:number|null,resource_etag:string,start_sha:string|null,
+  dependencies:{kind:"HARD"|"SOFT",predecessor:string,contract_ref:string|null,blocks_start:boolean,blocks_submit:boolean}[],
+  checks:{check_id:string,check_text:string}[],start_blocked:boolean,submit_blocked:boolean
+}
+const tag=(v:unknown)=>typeof v==="string" && /^"[a-z]+(?:-\d+)+(?:-T\d+-\d+)?"$/.test(v)
+export const policy=(v:unknown):v is Policy=>record(v) && tag(v.resource_etag) &&
+  (v.mode==="OFF" || v.mode==="SCAFFOLD_ONLY" || v.mode==="FULL")
+export const profile=(v:unknown):v is Profile=>record(v) && tag(v.resource_etag) && tokens(v.weekly_hours) &&
+  Number(v.weekly_hours)<=168 && Array.isArray(v.skills) && v.skills.every(nonempty)
+export const roster=(v:unknown):v is Enrollment[]=>Array.isArray(v) && v.every(m=>record(m) &&
+  tag(m.resource_etag) && id(m.user_id) && nonempty(m.display_name) &&
+  typeof m.active==="boolean" && typeof m.can_create==="boolean")
+export const transfer=(v:unknown):v is Transfer|null=>v===null || (record(v) && id(v.id) && id(v.target_id) && id(v.previous_id))
+export const started=(v:unknown):v is {task_version:number,start_sha:string|null}=>record(v) &&
+  id(v.task_version) && (v.start_sha===null || gitSha(v.start_sha))
+export const work=(v:unknown):v is Work[]=>Array.isArray(v) && v.every(a=>record(a) &&
+  typeof a.task_id==="string" && /^T[1-9]\d*$/.test(a.task_id) && nonempty(a.title) &&
+  id(a.task_version) && id(a.hours) && tag(a.resource_etag) && (a.task_type==="SOURCE" || a.task_type==="REPORT") &&
+  (a.start_sha===null || gitSha(a.start_sha)) && (a.assignee_id===null || id(a.assignee_id)) &&
+  nonempty(a.delivery) && nonempty(a.due_at) && typeof a.status==="string" &&
+  ["TODO","IN_PROGRESS","REJECTED","PENDING_REVIEW","DONE"].includes(a.status) &&
+  Array.isArray(a.dependencies) && a.dependencies.every(d=>record(d) && nonempty(d.predecessor) &&
+    (d.kind==="HARD" || d.kind==="SOFT") && typeof d.blocks_start==="boolean" && typeof d.blocks_submit==="boolean") &&
+  a.start_blocked===a.dependencies.some(d=>d.blocks_start) && a.submit_blocked===a.dependencies.some(d=>d.blocks_submit) &&
+  Array.isArray(a.checks) && a.checks.every(c=>record(c) && nonempty(c.check_id) && nonempty(c.check_text)))

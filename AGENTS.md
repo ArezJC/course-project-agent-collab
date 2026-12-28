@@ -23,6 +23,8 @@
 | 后端完整回归（含临时 MySQL 和 RustFS） | `uv run --directory backend --frozen python local.py check` |
 | 本地演示（先构建前端） | `uv run --directory backend --frozen python local.py demo` |
 
+课程、画像、成员交接和任务由 `backend/app/modules/collaboration/` 管理。按[步骤 4](docs/development/local-development.md#stage-4)用不同账号复验，协作写操作需核对版本、权限和事件。
+
 仅在获准使用专属虚构仓库后，按[步骤 3](docs/development/local-development.md#stage-3)显式开启 `--github-fixture`。仓库模块位于 `backend/app/modules/snapshots/`。
 
 各运行环境独立使用配置、卷和回环端口，不接管个人容器。仅用虚构课程资料，不提交凭据、数据库卷或生成物。部署与验收参照[部署设计](docs/development/06-operations.md)。

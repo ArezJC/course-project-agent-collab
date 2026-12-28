@@ -228,9 +228,9 @@ async function start(){
       </div>
       <NewProject v-else-if="create" ref="form" :courses="courses" :selected="selected" :csrf="user.csrf_token"
         @cancel="back" @created="open" @expired="clear" @denied="denied"/>
-      <Overview v-else-if="detail" :project="detail" :csrf="user.csrf_token"
+      <Overview v-else-if="detail" :uid="user.user.id" :project="detail" :csrf="user.csrf_token"
         @refresh="open(detail.id,selected,true)" @expired="clear"/>
-      <Lobby v-else :courses="courses" :course="course" :projects="projects" :role="user.user.role"
+      <Lobby v-else :session="user" @expired="clear" :courses="courses" :course="course" :projects="projects" :role="user.user.role"
         @select="open(0,$event)" @open="open" @create="start"/>
     </main>
   </template>

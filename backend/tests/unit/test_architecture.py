@@ -47,6 +47,25 @@ STANDARD = {
     ("get", PROJECT): 200,
     ("get", PROJECT + "/members"): 200,
 }
+COURSE = "/api/courses/{cid}"
+TEAM = "/api/projects/{pid}"
+STANDARD.update({
+    ("post", "/api/courses"): 201,
+    ("get", COURSE + "/enrollments"): 200,
+    **{(method, path): code for path in ("/api/me/profile", COURSE + "/policy",
+                                        COURSE + "/enrollments/{uid}")
+       for method, code in (("get", 200), ("put", 204))},
+    ("put", TEAM + "/members/{uid}"): 204,
+    ("delete", TEAM + "/members/{uid}"): 204,
+    ("get", TEAM + "/transfers"): 200,
+    ("post", TEAM + "/transfers"): 201,
+    ("post", TEAM + "/transfers/{tid}/accept"): 200,
+    ("get", TEAM + "/tasks"): 200,
+    ("get", TEAM + "/tasks/{tid}"): 200,
+    ("put", TEAM + "/tasks/{tid}/assignee"): 204,
+    ("post", TEAM + "/tasks/{tid}/start"): 200,
+    ("get", TEAM + "/timeline"): 200,
+})
 DEMO = {
     ("post", "/api/auth/demo/{username}"): 200,
     ("post", PROJECT + "/agent-runs"): 202,
@@ -84,6 +103,8 @@ def test_api_contract(monkeypatch, demo):
             schema = body["content"]["application/json"]["schema"]
             models[path] = [ref["$ref"].split("/")[-1] for ref in schema.get("anyOf", [schema])]
     inputs = {"/api/auth/login": ["Login"], "/api/projects": ["ProjectInput"]}
+    inputs.update({"/api/courses": ["Course"], TEAM + "/transfers": ["Transfer"],
+                   TEAM + "/tasks/{tid}/start": ["Start"]})
     if demo:
         inputs[PROJECT + "/agent-runs"] = ["GenerateSRS", "GeneratePlan"]
         inputs[GATE + "/revisions"] = ["Revision"]

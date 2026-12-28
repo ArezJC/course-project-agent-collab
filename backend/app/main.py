@@ -13,6 +13,8 @@ from app.core.middleware import register_middleware
 from app.db.engine import database
 from app.integrations.llm.provider import Provider
 from app.modules.auth import router as auth
+from app.modules.collaboration import courses as management
+from app.modules.collaboration import router as collaboration
 from app.modules.courses import router as courses
 from app.modules.documents import router as documents
 from app.modules.gates import router as gates
@@ -57,6 +59,8 @@ def create_app(*, access: Access | None = None) -> FastAPI:
     register_handlers(app)
     app.include_router(auth.create_router(engine, settings))
     app.include_router(courses.create_router(engine))
+    app.include_router(management.create_router(engine))
+    app.include_router(collaboration.create_router(engine, access if settings.demo else None))
     scope = access.project if settings.demo and access else None
     app.include_router(projects.create_router(engine, settings, cfg, scope))
     if settings.demo:

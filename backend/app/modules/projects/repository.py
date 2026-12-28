@@ -30,7 +30,7 @@ def projects(conn, user, course_id):
 
 
 def project(conn, user, pid, *, lock=False) -> RowMapping:
-    sql = FIELDS + ",p.initial_requirement" + VISIBLE + " AND p.id=:pid"
+    sql = FIELDS + ",p.initial_requirement,c.policy AS assistance_policy" + VISIBLE + " AND p.id=:pid"
     row = conn.execute(text(sql + (" FOR UPDATE" if lock else " FOR SHARE")),
                        {**scope(user), "pid": pid}).mappings().first()
     if not row:
@@ -68,7 +68,8 @@ def insert_project(conn, body, uid) -> int:
     """), values).lastrowid
     values["pid"] = pid
     conn.execute(text("""
-        INSERT INTO project_members (project_id,user_id,role) VALUES (:pid,:uid,'LEADER')
+        INSERT INTO project_members (project_id,user_id,role,weekly_hours,skills)
+        SELECT :pid,id,'LEADER',weekly_hours,skills FROM users WHERE id=:uid
     """), values)
     conn.execute(text("""
         INSERT INTO collaboration_logs

@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { ElButton } from "element-plus"
 import { Plus, Reading, Document, ArrowRight, School } from "@element-plus/icons-vue"
-import type { Course, Project, Account } from "./api"
+import CourseSettings from "./CourseSettings.vue"
+import type { Course, Project, Account, Session } from "./api"
 import { t,label } from "./ui"
 
-defineProps<{courses:Course[],course:Course|undefined,projects:Project[],role:Account}>()
-defineEmits<{select:[id:number],open:[id:number],create:[]}>()
+defineProps<{session:Session,courses:Course[],course:Course|undefined,projects:Project[],role:Account}>()
+defineEmits<{expired:[],select:[id:number],open:[id:number],create:[]}>()
 </script>
 <template>
   <div class="title">
     <h1>{{ role==="ADMIN"?t("平台管理","Administration"):t("课程与项目","Courses & projects") }}</h1>
     <ElButton v-if="course?.can_create" type="primary" :icon="Plus" @click="$emit('create')">{{t("创建项目","Create project")}}</ElButton>
   </div>
+  <CourseSettings v-if="role!=='ADMIN'" :key="course?.id" :cid="course?.id ?? 0" :session="session"
+    @created="$emit('select',$event)" @expired="$emit('expired')"/>
   <section v-if="role==='ADMIN'" class="card">{{ t("管理员仅可查看平台汇总。当前阶段暂无模型运行数据。","Platform summaries only. No model usage data yet.") }}</section>
   <section v-else-if="!course" class="card">{{t("暂无可用课程，请联系任课教师或课程负责人。","No courses available. Contact your course coordinator.")}}</section>
   <template v-else>

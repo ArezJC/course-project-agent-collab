@@ -2,12 +2,13 @@
 import { Document, Clock, User, Check, Lock } from "@element-plus/icons-vue"
 import { stages, type Detail, type OverviewData } from "./api"
 import RequirementQuestions from "./RequirementQuestions.vue"
+import TeamPanel from "./TeamPanel.vue"
 import RepositoryPanel from "./RepositoryPanel.vue"
 import PlanningPanel from "./PlanningPanel.vue"
 import SrsReview from "./SrsReview.vue"
 import { t, label, language } from "./ui"
 
-defineProps<{project:OverviewData,csrf:string}>()
+defineProps<{uid:number,project:OverviewData,csrf:string}>()
 defineEmits<{refresh:[],expired:[]}>()
 function activity(action:Detail["activity"][number]["action"]){
   if(action==="REPOSITORY_BOUND") return t("已验证只读仓库","Read-only repository verified")
@@ -33,10 +34,12 @@ function activity(action:Detail["activity"][number]["action"]){
       {{label(stage)}}
     </li>
   </ol>
+  <TeamPanel :project="project" :uid="uid" :csrf="csrf" :key="project.id+'-'+project.project_role+'-'+project.stage"
+    @refresh="$emit('refresh')" @expired="$emit('expired')"/>
   <PlanningPanel v-if="project.planning" :project="project" :data="project.planning" :csrf="csrf"
     :key="[project.id,project.stage,project.planning.run?.run_id,project.planning.run?.gate_status].join('-')"
     @refresh="$emit('refresh')" @expired="$emit('expired')"/>
-  <RepositoryPanel v-if="project.actions.includes('VIEW_REPOSITORY')" :key="project.id" :pid="project.id"
+  <RepositoryPanel v-if="project.actions.includes('VIEW_REPOSITORY')" :key="project.id+'-'+project.project_role" :pid="project.id"
     :csrf="csrf" @expired="$emit('expired')" @refresh="$emit('refresh')"/>
   <div class="columns">
     <section class="card">

@@ -211,3 +211,25 @@ test("新绑定、换绑与解除使用不同的条件头",async t=>{
     assert.equal(init.headers.get("X-CSRF-Token"),"demo")
   }
 })
+
+test("协作设置拒绝未知策略、无版本名单和异常容量",()=>{
+  assert.ok(api.policy({mode:"OFF",resource_etag:'"policy-1-0"'}))
+  assert.ok(!api.policy({mode:"OTHER",resource_etag:'"policy-1-0"'}))
+  assert.ok(api.profile({skills:["QA"],weekly_hours:0,resource_etag:'"profile-1-0"'}))
+  assert.ok(!api.profile({skills:[],weekly_hours:169,resource_etag:'"profile-1-1"'}))
+  assert.ok(!api.roster([{user_id:1,display_name:"甲",active:true,can_create:true}]))
+  assert.ok(api.transfer({id:5,previous_id:1,target_id:2}))
+  assert.ok(!api.transfer({id:5,previous_id:1,target_id:null}))
+})
+
+test("任务看板区分软依赖可开始和提交阻塞，拒绝矛盾结果",()=>{
+  const task={task_id:"T3",title:"表单",task_type:"SOURCE",hours:4,task_version:2,status:"IN_PROGRESS",
+    due_at:"2026-12-31T12:00:00Z",delivery:"form.vue",assignee_id:2,resource_etag:'"task-1-T3-2"',
+    start_sha:"a".repeat(40),checks:[{check_id:"T3-C1",check_text:"冲突反馈"}],
+    dependencies:[{kind:"SOFT",predecessor:"T2",contract_ref:"v1",blocks_start:false,blocks_submit:true}],
+    start_blocked:false,submit_blocked:true}
+  assert.ok(api.work([task]))
+  assert.ok(!api.work([{...task,submit_blocked:false}]))
+  assert.ok(!api.work([{...task,start_sha:"abc"}]))
+  assert.ok(!api.started({task_version:1,start_sha:"abc"}))
+})

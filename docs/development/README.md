@@ -6,6 +6,8 @@
 
 步骤 3 支持[单仓只读取件与 RustFS 快照](./local-development.md#stage-3)。见[接口](./14-api-guide.md#stage-3)和[验证记录](./11-work-plan.md#stage-3)。
 
+步骤 4 已接入[课程管理、成员交接与任务看板](./local-development.md#stage-4)。参见[接口约定](./14-api-guide.md#stage-4)和[验证记录](./11-work-plan.md#stage-4)。
+
 维护 Python 后端时，从 [应用工厂](../../backend/app/main.py) 查路由注册，再按[模块职责和事务边界](./10-engineering.md#backend-layout)定位代码。运行[后端单元测试与完整回归](./local-development.md#backend-regression)前先核对隔离环境。
 
 **现行设计为 [H2.3 · CR-011](./00-decisions.md#cr-011)**。按[需求](./01-srs.md)和[架构](./02-architecture.md)实施。P0 打通五个角色、一个真实 Git 平台、按 SHA 送审、DOCX/PDF 报告、[RustFS 对象存储](./06-operations.md#deployment)、文档中心和教师验收。P1 完成双平台实测、身份与推送、需求变更、申诉、Word 导出、三组评测和[管理员后台](./17-pages.md#u13)。P2 为扩展。

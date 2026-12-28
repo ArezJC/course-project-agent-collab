@@ -163,3 +163,22 @@ P 为 /api/projects/{project_id}。沿用会话、同源、CSRF 和 Idempotency-
 | GET P/snapshots/{jid}/download | 按项目和作业号复核权限，服务端校验长度及摘要后下载。不可见 404，原件异常 409，服务故障 503 |
 
 该入口只接收预先登记的单仓授权。换绑验证使用同仓新版本，不接收客户端提供的 URL、凭据或存储定位符。页面上可解绑再绑定，接口也支持按强 ETag 换绑。
+
+<a id="stage-4"></a>
+## 步骤 4 · 团队与任务接口
+
+标准与演示应用都提供下列资源，始终按本环境账号校验。写操作使用同源、CSRF 和会话认证。关键 POST 传 Idempotency-Key，PUT 和 DELETE 沿用强条件头规则。成功的条件写返回 204。
+
+| 请求 | 规则 |
+| --- | --- |
+| POST courses | 教师传 name 和 term，201 返回 id。无单独的 P1 建课开关 |
+| GET/PUT C/policy | 仅本人任课，mode 默认 OFF，另有 SCAFFOLD_ONLY 和 FULL，按 ETag 保存 |
+| GET C/enrollments、GET/PUT C/enrollments/{uid} | 教师读取名单或单人资格。active 与 can_create 同时传入，撤销时两者均为 false |
+| GET/PUT me/profile | 学生本人设置 0～168 周小时及最多 20 个技能，影响后续规划，不改历史任务 |
+| PUT/DELETE P/members/{uid} | 组长从有效选课学生中加入成员或移除。新增用 If-None-Match 星号，移除用成员 resource_etag，未完成任务先转派 |
+| GET/POST P/transfers、POST P/transfers/{tid}/accept | 查询待交接，发起传 target_id，教师异常指定另传非空 reason。接受不传正文，限指定成员 |
+| GET P/tasks、GET T、PUT T/assignee | 任务行含 resource_etag、依赖、检查和责任。调整传 assignee_id 与 reason，空负责人可认领。普通改派仅组长，教师只在缺有效组长或原负责人失权时应急处理 |
+| POST T/start | 传 task_version，未分配任务原子认领，返回新版本与 start_sha。硬边未完成或软边缺对应契约时拒绝开始，前置全部完成前 submit_blocked 为真 |
+| GET P/timeline | 当前成员与任课教师可读最近 100 条团队事件。应急交接原因仅教师可见，后续与统计时间轴整合 |
+
+项目详情的 assistance_policy 为当前课程设置。规划确认后，实际状态和责任应读任务接口，不能从冻结的 WBS 推断。未授权组外对象返回 404，权限不足 403，版本条件缺失 428，冲突 412，业务状态冲突 409。
