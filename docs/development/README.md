@@ -1,16 +1,33 @@
 # 开发入口
 
-已实现 P0 步骤 0 的会话、授权、课程和项目读取、立项及审计回执。步骤 1 已接入[本地样例追问、规则复核与需求锁定](./14-api-guide.md#stage-1-sample)，仅在演示模式开放。见[运行与验证](./local-development.md#stage-0)和[交接记录](./11-work-plan.md#stage-1-sample)。已加入 [DeepSeek 演示接入](./local-development.md#deepseek)和两级额度计量。已完成[首次真实追问、修订复审与用量复算](./11-work-plan.md#deepseek-live)。已验证真实鉴权拒绝、演示项目正式锁定、跨进程恢复与本轮消费汇总。分歧补答和独立复验情况见[步骤 1 验证记录](./11-work-plan.md#stage-1-checks)。
+## 开发进度
 
-步骤 2 支持[本地规则规划与派发](./local-development.md#stage-2)，基于正式需求反查贡献，组长编辑后重审。参见[接口](./14-api-guide.md#stage-2)和[验证记录](./11-work-plan.md#stage-2)。
+**已验收 7/10（70%）** · P0 核心流程 **7/8** · P1 毕业设计补齐项 **0/2**
 
-步骤 3 支持[单仓只读取件与 RustFS 快照](./local-development.md#stage-3)。见[接口](./14-api-guide.md#stage-3)和[验证记录](./11-work-plan.md#stage-3)。
+步骤 6 已在本机演示范围内通过验收。下一步是步骤 7，验证教师退回与重验、项目归档、部署、恢复演练和压力表现。
 
-步骤 4 已接入[课程管理、成员交接与任务看板](./local-development.md#stage-4)。参见[接口约定](./14-api-guide.md#stage-4)和[验证记录](./11-work-plan.md#stage-4)。
+| 阶段 | 步骤 | 开发事项 | 状态 | 开发与验证 |
+| --- | --- | --- | --- | --- |
+| P0 | 00 | 基础与立项 | ✅ 已验收 | [运行](./local-development.md#stage-0) |
+| P0 | 01 | 需求分析与确认 | ✅ 已验收 | [样例接口](./14-api-guide.md#stage-1-sample) · [验收](./11-work-plan.md#stage-1-checks) |
+| P0 | 02 | 规划与派发 | ✅ 已验收 | [运行](./local-development.md#stage-2) · [接口](./14-api-guide.md#stage-2) · [验证记录](./11-work-plan.md#stage-2) |
+| P0 | 03 | Git 与 RustFS | ✅ 已验收 | [运行](./local-development.md#stage-3) · [接口](./14-api-guide.md#stage-3) · [验证记录](./11-work-plan.md#stage-3) |
+| P0 | 04 | 团队协作 | ✅ 已验收 | [运行](./local-development.md#stage-4) · [接口](./14-api-guide.md#stage-4) · [验证记录](./11-work-plan.md#stage-4) |
+| P0 | 05 | 开发与交付审查 | ✅ 已验收 | [运行](./local-development.md#stage-5) · [接口](./14-api-guide.md#stage-5) · [验证记录](./11-work-plan.md#stage-5) |
+| P0 | 06 | 督导与统计 | ✅ 已验收 | [运行](./local-development.md#stage-6) · [接口](./14-api-guide.md#stage-6) · [验证记录](./11-work-plan.md#stage-6) |
+| P0 | 07 | 项目验收与部署 | 待开始 | — |
+| P1 | 08 | 平台扩展与实验 | 待开始 | — |
+| P1 | 09 | 管理员后台 | 待开始 | — |
 
-步骤 5 支持[任务辅助、报告原件、源码送审及教师复核](./local-development.md#stage-5)。参见[接口](./14-api-guide.md#stage-5)和[验证记录](./11-work-plan.md#stage-5)。
+各步骤的验收范围、独立复验结果和跳过项见[工作计划与交接记录](./11-work-plan.md)。验收标准见[验收矩阵](./05-acceptance.md)。
 
-步骤 6 已接入[进度督导、贡献统计与文档中心](./local-development.md#stage-6)。参见[接口](./14-api-guide.md#stage-6)和[开发自查记录](./11-work-plan.md#stage-6)。
+## 实现与运行说明
+
+- 步骤 0 覆盖会话、授权、课程和项目读取、立项及审计回执。
+- 步骤 1 的[本地样例追问、规则复核与需求锁定](./11-work-plan.md#stage-1-sample)仅在演示模式开放。[DeepSeek 演示接入](./local-development.md#deepseek)支持两级额度计量，详见[真实追问、修订复审与用量复算](./11-work-plan.md#deepseek-live)。
+- 步骤 2 使用本地规则规划与派发，基于正式需求反查贡献，组长编辑后重审。
+- 步骤 3 支持单仓只读取件与 RustFS 快照。步骤 4 覆盖课程管理、成员交接与任务看板。
+- 步骤 5 支持任务辅助、报告原件、源码送审及教师复核。步骤 6 覆盖进度督导、贡献统计与文档中心。
 
 维护 Python 后端时，从 [应用工厂](../../backend/app/main.py) 查路由注册，再按[模块职责和事务边界](./10-engineering.md#backend-layout)定位代码。运行[后端单元测试与完整回归](./local-development.md#backend-regression)前先核对隔离环境。
 
