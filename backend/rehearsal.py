@@ -23,8 +23,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 MYSQL = 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" -BN'
 DUMP = ('MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -u"$MYSQL_USER" --single-transaction --hex-blob '
-        '--no-tablespaces --skip-add-drop-table --set-gtid-purged=OFF '
-        '--ignore-table=cpac_demo_compose.browser_sessions "$MYSQL_DATABASE"')
+        '--no-tablespaces --skip-add-drop-table --set-gtid-purged=OFF ')
+BUSINESS = DUMP + '--ignore-table=cpac_demo_compose.browser_sessions "$MYSQL_DATABASE"'
+SESSION_SCHEMA = DUMP + '--no-data "$MYSQL_DATABASE" browser_sessions'
 # 只传递索引引用的原件，不复制缓存和导出物。清单和字节均不输出到终端。
 OBJECTS = """
 import base64, json, sys
@@ -160,21 +161,25 @@ def recovery(source: Stack, dist: Path, *, interactive: bool = False) -> None:
         return
     source.compose("stop", "web", "api")
     inventory = source.sql(INVENTORY)
-    dump = source.compose("exec", "-T", "db", "sh", "-c", DUMP)
+    # 停写期间一并保存会话表结构，排除全部会话行。恢复时无需再访问源库。
+    assert int(source.sql("SELECT COUNT(*) FROM browser_sessions")) > 0
+    dump = source.compose("exec", "-T", "db", "sh", "-c", BUSINESS)
+    dump += source.compose("exec", "-T", "db", "sh", "-c", SESSION_SCHEMA)
     objects = source.objects("backup")
     source.up()
     with source.login() as c:
         assert c.get(pending+"/gates").json() == [gate]
         assert c.get(qa).json() == snapshot
     print("重启后待决与验收基线一致", flush=True)
+    source.compose("stop")
+    assert not source.compose("ps", "--status", "running", "-q").strip()
     with isolated(dist) as target:
         start = time.monotonic()
         target.compose("up", "-d", "--wait", "db", "files")
         assert not target.sql("SHOW TABLES")
         target.compose("exec", "-T", "db", "sh", "-c", MYSQL, data=dump)
-        # 不恢复旧会话，保留空表结构。
-        schema = source.sql("SHOW CREATE TABLE browser_sessions").decode().split("\t", 1)[1]
-        target.sql(schema.replace("\\n", "\n"))
+        assert target.sql("SELECT COUNT(*) FROM browser_sessions").strip() == b"0"
+        print("源环境已停止，备份还原会话表结构且无历史会话", flush=True)
         assert inventory == target.sql(INVENTORY)
         target.objects("restore", objects)
         target.up()
