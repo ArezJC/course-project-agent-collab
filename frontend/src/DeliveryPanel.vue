@@ -2,6 +2,7 @@
 import {computed,onUnmounted,ref,watch} from "vue"
 import * as api from "./api"
 import {t} from "./ui"
+import {useAssistance} from "./useAssistance"
 
 const props=defineProps<{project:api.OverviewData,task:api.Work,uid:number,csrf:string}>()
 const emit=defineEmits<{refresh:[],expired:[]}>()
@@ -10,7 +11,8 @@ const path=base+"/tasks/"+props.task.task_id
 const owner=computed(()=>props.task.assignee_id===props.uid && ["IN_PROGRESS","REJECTED"].includes(props.task.status))
 const enabled=computed(()=>props.project.actions.includes("VIEW_DELIVERY"))
 const busy=ref(false),error=ref(""),reason=ref(""),branch=ref("")
-const file=ref<File>(),hint=ref<api.Reference>(),history=ref<api.History>()
+const file=ref<File>(),history=ref<api.History>()
+const {hint,assist,clearHint}=useAssistance(props)
 const heads=ref<Record<string,string>>({}),binding=ref(0),repository=ref("")
 const current=computed(()=>history.value?.rounds[0])
 const pending=computed(()=>["QUEUED","RUNNING"].includes(history.value?.job?.status??"") ||
@@ -36,7 +38,7 @@ async function perform(fn:()=>Promise<void>){
   catch(e){
     if(e instanceof api.ApiError && e.status===401) emit("expired")
     error.value=message(e instanceof api.ApiError?e.message:"ERROR")+" "+api.requestId(e)
-    hint.value=undefined
+    clearHint()
   }finally{busy.value=false}
 }
 async function load(changed=false){
@@ -49,19 +51,11 @@ async function load(changed=false){
   else if(changed) emit("refresh")
 }
 watch(()=>props.task,()=>{
-  hint.value=undefined
   reason.value=branch.value=""
   heads.value={}
   if(enabled.value) perform(()=>load())
 },{immediate:true})
 onUnmounted(()=>{revision++;clearTimeout(timer)})
-async function assist(level:string){
-  hint.value=undefined
-  const body={action:"ASSIST",task_id:props.task.task_id,task_version:props.task.task_version,level}
-  const run=await api.request(base+"/agent-runs",api.receipt,command(body,props.csrf))
-  hint.value=(await api.request(base+"/agent-runs/"+run.run_id,api.assistance)).result
-  command=api.formCommand()
-}
 async function refs(){
   heads.value={}
   branch.value=""
@@ -91,7 +85,7 @@ async function submit(){
     await api.request(path+"/submissions",api.submitted,{body:form,key:command({task_version,digest},csrf).key,csrf})
     file.value=undefined
   }
-  hint.value=undefined
+  clearHint()
   command=api.formCommand()
   await load(true)
 }

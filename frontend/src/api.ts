@@ -394,7 +394,8 @@ export const work=(v:unknown):v is Work[]=>Array.isArray(v) && v.every(a=>record
   Array.isArray(a.checks) && a.checks.every(c=>record(c) && nonempty(c.check_id) && nonempty(c.check_text)))
 
 export type Reference={reference:string,explanation:string,verification:string}
-export const assistance=(v:unknown):v is {result:Reference}=>record(v) && v.action==="ASSIST" &&
+export const assistance=(v:unknown):v is {level:"FULL"|"SCAFFOLD_ONLY",result:Reference}=>record(v) &&
+  v.action==="ASSIST" && (v.level==="FULL" || v.level==="SCAFFOLD_ONLY") &&
   record(v.result) && nonempty(v.result.reference) && str(v.result.explanation) && str(v.result.verification)
 export const selection=(v:unknown):v is {repo_binding_version:number,repository:string,heads:Record<string,string>} =>
   record(v) && id(v.repo_binding_version) && nonempty(v.repository) && record(v.heads) && Object.values(v.heads).every(gitSha)
