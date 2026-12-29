@@ -189,3 +189,27 @@ uv run --directory backend --frozen python local.py demo --delivery
 4. 在“文档中心”按类型、当前版或历史版筛选。核对 SRS、架构、WBS 和周报。按步骤 5 产生审查意见及教师结论，分别对照提交号、轮次、版本和原始证据。教师决定不会覆盖先前发布的意见。导出报错时在线正文仍可阅读，恢复后重试所选版本。
 
 完整回归沿用[后端验证](#backend-regression)及前端测试、构建。真实供应商督导、生产定时服务、持久卷配套恢复和项目验收报告不在本机演示内。
+
+<a id="stage-7"></a>
+## 步骤 7 · 验收与本机隔离演练
+
+[验收接口](./14-api-guide.md#stage-7) · [交接记录](./11-work-plan.md#stage-7) · [恢复目标](./19-verification-ops.md)
+
+步骤 5 的 `demo --delivery` 可验证纯报告项目。把规划任务改为 REPORT 并确认对应交付章节，完成送审和教师复核后由组长发起验收。教师逐项填写评价，退回时核对依赖预览与整改范围。重提复核后组长另建轮次。归档后核对原件、各轮记录和文档中心的验收报告。含源码时仍需步骤 3 的单独授权。常规回归仅用离线 Git 对象。
+
+另有仅面向本机、虚构数据的 Compose 演练。需要本机 Docker、Compose、Python、uv、Node 24 和已准备的前端依赖。首次构建须能获取 Dockerfile 和 compose.yaml 中按摘要指定的镜像、Debian 容器软件包和 uv 锁定的 Python 依赖。在仓库根目录执行以下命令，后端变更后重新构建镜像。
+
+```sh
+python deploy/build.py
+uv run --directory backend --frozen python rehearsal.py demo
+uv run --directory backend --frozen python rehearsal.py upgrade
+uv run --directory backend --frozen python rehearsal.py recovery
+uv run --directory backend --frozen python rehearsal.py load
+```
+
+- 每个命令独立运行。demo 创建已送验的虚构报告项目，按终端输出的回环地址以教师身份打开对应项目，回车结束。其他演练自动退出。前端构建使用临时目录。每次使用随机项目名和凭据，只释放该次容器、网络和卷。不要在个人环境执行清卷操作。
+- upgrade 在 0009 演示库模拟取件中断和模型已发出但未结算，升至 0010 后再重启。确认旧项目、过期租约、未知用量和两层预留。
+- recovery 从空卷初始化，停 Web 和 API 后在内存按同一恢复点提取数据库与索引引用的原件。排除浏览器会话、导出副本与缓存。新卷恢复前检查空库，逐个核对证据长度与 SHA-256，重登并验证待决、派发重放、导出重建及故障阻断。演练中的故障注入只针对本次虚构数据，不能用于真实备份。
+- load 经过同源代理，10 个虚构账号各有 20 任务的项目。预热后每轮每人 10 次读任务、新立项、样例追问和 SSE，重复 3 轮。P50/P95 取向上取整的顺序统计量，异常计错并按无穷大计时。首条有效事件从发出追问算到收到 NEEDS_HUMAN。真实模型首段、排队及全程需另行实测。
+
+[Compose 定义](../../deploy/compose.yaml)仅开放 127.0.0.1 的 Web 端口。Nginx 关闭代理缓冲，API 内运行后台任务。MySQL 与 RustFS 通过内部网络使用独立卷。应用启动检查私有桶读写和匿名 403。容器演示用同一环境的数据库迁移与运行账号、桶初始化与运行凭据，仅处理虚构材料。禁止复用为标准部署。正式 TLS、密钥托管、迁移与运行最小权限分离、对象生命周期和外部集成另按[部署设计](./06-operations.md#deployment)验收。不要输出展开的 Compose 环境。

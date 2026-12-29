@@ -13,6 +13,7 @@ from app.core.middleware import register_middleware
 from app.db.engine import database
 from app.integrations.llm.provider import Provider
 from app.integrations.rustfs import Storage
+from app.modules.acceptance import router as acceptance
 from app.modules.auth import router as auth
 from app.modules.collaboration import courses as management
 from app.modules.collaboration import router as collaboration
@@ -39,8 +40,8 @@ def create_app(*, access: Access | None = None, storage: Storage | None = None) 
         while True:
             try:
                 await asyncio.to_thread(runtime.expire, engine)
-                if access:
-                    await asyncio.to_thread(jobs.expire, engine)
+                # 恢复后即使当前没有仓库授权，也要释放旧的过期取件槽。
+                await asyncio.to_thread(jobs.expire, engine)
                 if store:
                     await asyncio.to_thread(review.recover, engine, store)
             except Exception as exc:
@@ -79,6 +80,7 @@ def create_app(*, access: Access | None = None, storage: Storage | None = None) 
     app.include_router(projects.create_router(engine, settings, cfg, scope, settings.demo and bool(store)))
     if settings.demo:
         if store:
+            app.include_router(acceptance.create_router(engine, store, access))
             app.include_router(delivery.create_router(engine, store, access))
         if access:
             app.include_router(snapshots.create_router(engine, access))

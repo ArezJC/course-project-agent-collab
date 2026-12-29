@@ -215,3 +215,20 @@ P 为 /api/projects/{project_id}。沿用会话、同源、CSRF 和 Idempotency-
 | GET P/usage、GET /api/admin/usage | 前者限当前项目，后者仅 ADMIN。可选 from、to 带时区，左闭右开。按尝试创建时间与角色汇总，返回尝试数、未知数、未释放预留、已知输入输出、已知估费和未定价数。无记录为 roles 空数组，未知量不计作零 |
 
 承接数和估时按成员与任务去重，团队按任务去重并含待分配任务。已通过且未被后续事件失效的轮次按决定时点和截止快照比较，归当轮负责人。辅助占比为本人成功收到辅助的不同任务数除以本人不同承接任务数，无承接时为空。主动事件仅计需求补答和修订、需求与规划确认、规划修订、开始任务、提交和主动发起或接受交接。失败后重新发送需求请求记为 REQUIREMENT_RETRIED。此类重发、后台重试、自动审查、查看和被动接收均不计。统计不产生评分。
+
+<a id="stage-7"></a>
+## 步骤 7 · 项目验收与运行通知
+
+本机演示开启交付存储后提供以下接口。P 代表 `/api/projects/{pid}`，R 代表 `P/acceptance-rounds`。写入沿用同源会话、CSRF 和 Idempotency-Key。重试同一命令复用请求键，改动正文、轮次或版本要换键。
+
+| 操作 | 契约 |
+| --- | --- |
+| POST R | 组长传当前 `stage_version`。纯报告 201 返回 `acceptance_round_id`、新阶段版本。含源码另传 `integration`，含 `binding_version`、默认 `branch`、完整 `sha`，202 返回 `job_id`。使用 P/capture-jobs/{jid} 复查，只有 SUCCEEDED 才有轮次 |
+| GET R、GET R/{rid} | 当前组员和任课教师按项目读列表与详情。详情含正式需求、计划版本、各任务版本和提交、审查轮次、逐项贡献、依赖、集成版本、评价和 coverage。集成路径 UNCHANGED、CHANGED、MISSING 分别表示同内容、需复核变化、缺失。缺失禁止确认相关条目 |
+| GET R/{rid}/download | 下载单独保存的集成 ZIP。纯报告无此文件。原交付按 P/artifacts/{submission_id} 查验，下载前核对大小、摘要及权限 |
+| POST R/{rid}/decision | 当前任课教师传该轮 `stage_version`、`decision`、`reason`、`evaluations`、`rework`。每个生效条目恰有一项 `item_id`、`confirmed`、`comment`。含源码的确认项还需 `test` 的 target、version、steps、result，version 必须等于集成 SHA。系统不执行学生代码 |
+| GET P/agent-runs/{run_id}/events | 演示运行按会话鉴权，SSE 仅含运行编号和状态。progress、needs_human、end 分别对应运行中、需人工处理和终态。按 ID 重查详情。重连携带 Last-Event-ID 可略过相同状态，读取通知不会记为收到开发辅助 |
+
+ARCHIVE 需要全部确认、无整改任务，且再次读回所有原件和集成快照。RETURN_FOR_REWORK 要求非空整改任务清单，包含所选任务的全部硬依赖下游。软依赖由教师结合契约和证据决定。决定与报告、事件、阶段和任务变更同事务写入。重验产生新轮次，原轮次仍可读。文档中心按 ACCEPTANCE 类型与版本读取、下载报告。
+
+状态或证据冲突返回 409。取件中默认分支变化标 STALE，失败后核对原因再新建作业。缺证返回 EVIDENCE_MISMATCH，存储不可用返回 503。禁止用当前分支替代原件。

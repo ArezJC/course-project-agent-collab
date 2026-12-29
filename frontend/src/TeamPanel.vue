@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue"
 import { ElButton } from "element-plus"
 import { UserFilled, List } from "@element-plus/icons-vue"
+import AcceptancePanel from "./AcceptancePanel.vue"
 import DeliveryPanel from "./DeliveryPanel.vue"
 import * as api from "./api"
 import { t,statusLabel } from "./ui"
@@ -93,6 +94,8 @@ watch(()=>props.project,refresh)
 </script>
 
 <template>
+  <AcceptancePanel v-if="project.actions.includes('VIEW_DELIVERY') && (development || !active || project.stage==='QA_ACCEPTANCE')"
+    :project="project" :tasks="tasks" :csrf="csrf" @expired="emit('expired')" @refresh="emit('refresh')"/>
   <section class="card team" :aria-busy="busy">
     <div class="bar">
       <h2><UserFilled/>{{t("团队协作","Team")}}</h2>

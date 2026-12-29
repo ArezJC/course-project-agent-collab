@@ -49,7 +49,7 @@ def enqueue(conn: Connection, project: RowMapping, uid: int, access: Access,
     args = {"p": pid, "u": uid, "k": key}
     prev = conn.execute(text("""
         SELECT id,body_hash FROM snapshot_jobs
-        WHERE task_id IS NULL AND project_id=:p AND actor_id=:u AND request_key=:k FOR UPDATE
+        WHERE task_id IS NULL AND acceptance_hash IS NULL AND project_id=:p AND actor_id=:u AND request_key=:k FOR UPDATE
     """), args).mappings().first()
     if prev:
         if prev.body_hash != digest:
@@ -144,7 +144,7 @@ def process(engine: Engine, access: Access, jid: int) -> None:
     with engine.connect() as conn:
         job = conn.execute(text("SELECT * FROM snapshot_jobs WHERE id=:j"),
                            {"j": jid}).mappings().one()
-    if job.task_id or not tick(engine, access, job):
+    if job.task_id or job.acceptance_hash or not tick(engine, access, job):
         return
     error = evidence = None
     try:
@@ -169,11 +169,13 @@ def process(engine: Engine, access: Access, jid: int) -> None:
 
 SELECT = """
     SELECT j.id AS job_id,j.binding_version,j.branch,j.sha,j.status,j.error_code,
-           s.sha256,s.size_bytes,j.task_id,d.id AS submission_id FROM snapshot_jobs j LEFT JOIN verification_snapshots s
-           ON j.project_id=s.project_id AND j.id=s.job_id LEFT JOIN submissions d ON d.job_id=j.id WHERE j.project_id=:p
+           COALESCE(s.sha256,a.sha256) AS sha256,COALESCE(s.size_bytes,a.size_bytes) AS size_bytes,
+           a.id AS acceptance_round_id,j.task_id,d.id AS submission_id FROM snapshot_jobs j LEFT JOIN verification_snapshots s
+           ON j.project_id=s.project_id AND j.id=s.job_id LEFT JOIN submissions d ON d.job_id=j.id
+           LEFT JOIN acceptance_rounds a ON j.id=a.job_id AND j.project_id=a.project_id WHERE j.project_id=:p
 """
 
 
 def listing(conn: Connection, pid: int) -> list[dict]:
     return [dict(row) for row in conn.execute(
-        text(SELECT + " AND j.task_id IS NULL ORDER BY j.id DESC LIMIT 20"), {"p": pid}).mappings()]
+        text(SELECT + " AND j.task_id IS NULL AND j.acceptance_hash IS NULL ORDER BY j.id DESC LIMIT 20"), {"p": pid}).mappings()]

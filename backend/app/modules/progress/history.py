@@ -131,7 +131,7 @@ def statistics(conn: Connection, pid: int, at: datetime) -> dict:
         if action == "ASSIST_DELIVERED":
             assists[uid].add(tid)
         if action in ("ASSIGNEE_CHANGED", "TASK_STARTED", "SUBMITTED", "SUBMISSION_WITHDRAWN",
-                      "RULE_REVIEW", "TEACHER_REVIEW"):
+                      "RULE_REVIEW", "TEACHER_REVIEW", "TASK_REOPENED"):
             passed.pop(tid, None)
             if (d.get("verdict") == "PASS" and d.get("due_at") and
                     datetime.fromisoformat(d["decided_at"]) <= datetime.fromisoformat(d["due_at"])):

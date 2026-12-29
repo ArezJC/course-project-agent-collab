@@ -76,6 +76,7 @@ DEMO = {
     ("post", "/api/auth/demo/{username}"): 200,
     ("post", PROJECT + "/agent-runs"): 202,
     ("get", PROJECT + "/agent-runs/{run_id}"): 200,
+    ("get", PROJECT + "/agent-runs/{run_id}/events"): 200,
     ("get", PROJECT + "/gates"): 200,
     ("post", GATE + "/revisions"): 202,
     ("post", GATE + "/decision"): 200,

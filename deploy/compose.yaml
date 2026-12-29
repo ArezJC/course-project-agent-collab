@@ -1,0 +1,70 @@
+# 本机虚构数据演示。凭据由调用方按环境注入，禁止以 config 输出展开内容。
+services:
+  db:
+    image: mysql@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+    environment:
+      MYSQL_DATABASE: cpac_demo_compose
+      MYSQL_USER: cpac
+      MYSQL_PASSWORD: ${CPAC_DB:?}
+      MYSQL_ROOT_PASSWORD: ${CPAC_ROOT:?}
+    volumes: [mysql:/var/lib/mysql]
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u$$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1' >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  files:
+    image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    environment: &storage
+      RUSTFS_ACCESS_KEY: ${CPAC_ACCESS:?}
+      RUSTFS_SECRET_KEY: ${CPAC_SECRET:?}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes: [rustfs:/data]
+    tmpfs: ["/logs:rw,uid=10001,gid=10001,size=64m"]
+    networks: [private]
+  api:
+    image: cpac-demo-api:0010
+    pull_policy: never
+    depends_on:
+      db: {condition: service_healthy}
+      files: {condition: service_started}
+    environment:
+      <<: *storage
+      APP_MODE: demo
+      APP_ORIGIN: http://127.0.0.1:${CPAC_PORT:?}
+      CPAC_MODEL_MODE: SAMPLE
+      DB_HOST: db
+      DB_NAME: cpac_demo_compose
+      DB_USER: cpac
+      DB_PASSWORD: ${CPAC_DB:?}
+    networks: [private]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=128m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/auth/config',timeout=2)"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+  web:
+    image: nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:${CPAC_PORT:?}:8080"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${CPAC_DIST:-../frontend/dist}:/usr/share/nginx/html:ro
+    networks: [private, edge]
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    user: "101:101"
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+networks:
+  private: {internal: true}
+  edge: {}
+volumes:
+  mysql: {}
+  rustfs: {}

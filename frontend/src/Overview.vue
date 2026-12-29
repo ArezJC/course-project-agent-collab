@@ -46,7 +46,8 @@ function activity(action:Detail["activity"][number]["action"]){
   <PlanningPanel v-if="project.planning" :project="project" :data="project.planning" :csrf="csrf"
     :key="[project.id,project.stage,project.planning.run?.run_id,project.planning.run?.gate_status].join('-')"
     @refresh="$emit('refresh')" @expired="$emit('expired')"/>
-  <RepositoryPanel v-if="project.actions.includes('VIEW_REPOSITORY')" :key="project.id+'-'+project.project_role" :pid="project.id"
+  <RepositoryPanel v-if="project.actions.includes('VIEW_REPOSITORY') && project.stage!=='ARCHIVED' &&
+    (!project.planning?.published || project.planning.published.tasks.some(task=>task.type==='SOURCE'))" :key="project.id+'-'+project.project_role" :pid="project.id"
     :csrf="csrf" @expired="$emit('expired')" @refresh="$emit('refresh')"/>
   <div class="columns">
     <section class="card">

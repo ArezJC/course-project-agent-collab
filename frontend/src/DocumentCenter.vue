@@ -14,7 +14,7 @@ const filtered=computed(()=>docs.value.filter(d=>(!kind.value || d.kind===kind.v
   (!scope.value || (scope.value==="current")===d.is_current)))
 function name(k:api.Publication["kind"]){
   return {SRS:t("需求规格","Requirements"),ARCHITECTURE:t("架构设计","Architecture"),WBS:"WBS",
-    REVIEW:t("审查报告","Review"),WEEKLY:t("项目周报","Weekly brief")}[k]
+    REVIEW:t("审查报告","Review"),ACCEPTANCE:t("验收报告","Acceptance"),WEEKLY:t("项目周报","Weekly brief")}[k]
 }
 function fail(e:unknown){
   if(e instanceof api.ApiError){

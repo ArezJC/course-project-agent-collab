@@ -463,7 +463,7 @@ export const timeline=(v:unknown):v is Entry[]=>Array.isArray(v) && v.every(e=>r
   nonempty(e.id) && nonempty(e.action) && instant(e.created_at) && record(e.detail) &&
   (e.detail.document_id===undefined || id(e.detail.document_id)) &&
   (e.track==="USER"?id(e.actor_id):e.track==="SYSTEM" && e.actor_id===null))
-export const kinds=["SRS","ARCHITECTURE","WBS","REVIEW","WEEKLY"] as const
+export const kinds=["SRS","ARCHITECTURE","WBS","REVIEW","WEEKLY","ACCEPTANCE"] as const
 export type Publication={id:number,kind:typeof kinds[number],source_ref:string,version:number,
   created_at:string,is_current:boolean,issuer_id:number|null,task_id:string|null,submission_id:number|null,
   requirement_version:number,plan_version:number|null}
@@ -485,3 +485,55 @@ export const usage=(v:unknown):v is Usage=>record(v) && instant(v.to) && Array.i
     (r.estimated_cny===null || (str(r.estimated_cny) && /^\d+\.\d{6}$/.test(r.estimated_cny))))
 export const versions=(v:unknown):v is {versions:Record<string,string>}=>record(v) && record(v.versions) &&
   Object.keys(v.versions).length===5 && Object.values(v.versions).every(nonempty)
+
+type Outcome="ARCHIVE"|"RETURN_FOR_REWORK"
+type Summary={acceptance_round_id:number,stage_version:number,decision:Outcome|null,document_id:number|null}
+type Dependency={task_id:string,kind:"HARD"|"SOFT",predecessor:string,contract_ref:string|null}
+type TestRecord={target:string,version:string,steps:string,result:string}
+export type Evaluation={item_id:string,confirmed:boolean,comment:string,test?:TestRecord|null}
+export type Acceptance=Summary & {
+  requirement_version:number,plan_version:number,coverage:{total:number,confirmed:number,gaps:string[]},
+  items:{item_id:string,text:string,checks:{task_id:string,check_id:string,check_text:string,contribution:string}[]}[],
+  tasks:{task_id:string,task_version:number,submission_id:number,delivery:string,sha256:string,review_round:number}[],
+  dependencies:Dependency[],integration:{sha:string,branch:string,paths:Record<string,string>}|null,
+  assessment:null|{reason:string,rework:string[],evaluations:Evaluation[]}
+}
+const summary=(v:unknown):boolean=>record(v) && id(v.acceptance_round_id) && id(v.stage_version) &&
+  (v.decision===null?v.document_id===null:(v.decision==="ARCHIVE" || v.decision==="RETURN_FOR_REWORK") && id(v.document_id))
+export const rounds=(v:unknown):v is Summary[]=>Array.isArray(v) && v.every(summary)
+export const roundReceipt=(v:unknown):v is {acceptance_round_id:number,stage_version:number}=>
+  record(v) && id(v.acceptance_round_id) && id(v.stage_version)
+export const integrationJob=(v:unknown):v is {status:string,error_code:string|null,acceptance_round_id:number|null}=>
+  record(v) && id(v.job_id) && (v.status==="SUCCEEDED"?id(v.acceptance_round_id):
+    v.status==="QUEUED" || v.status==="RUNNING" || ((v.status==="STALE" || v.status==="FAILED") && nonempty(v.error_code)))
+export function acceptance(v:unknown):v is Acceptance {
+  if(!record(v) || !summary(v) || !id(v.requirement_version) || !id(v.plan_version))return false
+  const {items,tasks,coverage,dependencies,integration,assessment}=v
+  if(!Array.isArray(tasks) || !tasks.length || !tasks.every(a=>record(a) && taskCode(a.task_id) &&
+    id(a.task_version) && id(a.submission_id) && id(a.review_round) && nonempty(a.delivery) &&
+    str(a.sha256) && /^[a-f0-9]{64}$/.test(a.sha256)))return false
+  const known=(tid:unknown)=>tasks.some(t=>t.task_id===tid)
+  if(!Array.isArray(items) || !items.length || !items.every(i=>record(i) && nonempty(i.item_id) &&
+    nonempty(i.text) && Array.isArray(i.checks) && i.checks.length && i.checks.every(c=>record(c) &&
+    known(c.task_id) && nonempty(c.check_id) && nonempty(c.contribution) && nonempty(c.check_text))))return false
+  if(!record(coverage) || coverage.total!==items.length || !tokens(coverage.confirmed) ||
+    !Array.isArray(coverage.gaps) || coverage.gaps.length+Number(coverage.confirmed)!==items.length ||
+    !coverage.gaps.every(g=>items.some(i=>i.item_id===g)))return false
+  if(!Array.isArray(dependencies) || !dependencies.every(d=>record(d) && known(d.task_id) &&
+    known(d.predecessor) && (d.kind==="HARD" || (d.kind==="SOFT" && nonempty(d.contract_ref)))))return false
+  if(integration!==null && (!record(integration) || !gitSha(integration.sha) || !nonempty(integration.branch) ||
+    !record(integration.paths) || !Object.entries(integration.paths).every(([k,p])=>known(k) &&
+      (p==="MISSING" || p==="CHANGED" || p==="UNCHANGED"))))return false
+  return v.decision===null?assessment===null:record(assessment) && nonempty(assessment.reason) &&
+    Array.isArray(assessment.rework) && assessment.rework.every(known) && Array.isArray(assessment.evaluations) &&
+    assessment.evaluations.length===items.length && assessment.evaluations.every(e=>record(e) &&
+      nonempty(e.comment) && typeof e.confirmed==="boolean" && items.some(i=>i.item_id===e.item_id) &&
+      (e.test===null || (record(e.test) && gitSha(e.test.version) && nonempty(e.test.steps) &&
+        nonempty(e.test.result) && nonempty(e.test.target))))
+}
+export function reworkScope(selected:string[],edges:Dependency[]){
+  const required=new Set(selected)
+  for(const tid of required)for(const edge of edges)
+    if(edge.predecessor===tid && edge.kind==="HARD")required.add(edge.task_id)
+  return {required:[...required],optional:edges.filter(e=>e.kind==="SOFT" && required.has(e.predecessor))}
+}

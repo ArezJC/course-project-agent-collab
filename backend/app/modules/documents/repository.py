@@ -29,7 +29,7 @@ def documents(conn: Connection, pid: int, doc_id: int | None = None):
         FROM documents d JOIN requirement_versions v ON v.project_id=d.project_id AND v.version=d.version
         LEFT JOIN plan_versions p ON p.project_id=d.project_id AND p.version=d.plan_version
         LEFT JOIN workflow_gates pg ON pg.project_id=p.project_id AND pg.id=p.gate_id
-        WHERE d.project_id=:pid AND d.kind IN ('SRS','ARCHITECTURE','WBS','REVIEW','WEEKLY')
+        WHERE d.project_id=:pid AND d.kind IN ('SRS','ARCHITECTURE','WBS','REVIEW','WEEKLY','ACCEPTANCE')
     """
     if doc_id is None:
         return conn.execute(text(sql + " ORDER BY d.created_at DESC,d.id DESC"),

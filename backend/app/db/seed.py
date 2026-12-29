@@ -11,8 +11,8 @@ from app.modules.projects.repository import insert_project
 from app.modules.projects.schemas import ProjectInput
 
 
-def seed(engine: Engine) -> None:
-    if not Settings.load().demo or engine.url.host != "127.0.0.1":
+def seed(engine: Engine, *, compose: bool = False) -> None:
+    if not Settings.load().demo or engine.url.host != ("db" if compose else "127.0.0.1"):
         raise ValueError("仅支持本机演示库")
     password = os.getenv("DEMO_PASSWORD") or secrets.token_urlsafe(32)
     with engine.begin() as conn:

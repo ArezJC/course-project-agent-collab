@@ -108,7 +108,7 @@ def receipt(rid: int) -> dict:
     return {"run_id": rid, "mode": "SAMPLE", "status": "SUCCEEDED"}
 
 
-def read(conn: Connection, user, pid: int, rid: int) -> dict | None:
+def read(conn: Connection, user, pid: int, rid: int, *, deliver: bool = True) -> dict | None:
     row = conn.execute(text("""
         SELECT actor_id,result FROM agent_runs WHERE project_id=:p AND id=:r AND action='ASSIST'
     """), {"p": pid, "r": rid}).mappings().first()
@@ -122,6 +122,8 @@ def read(conn: Connection, user, pid: int, rid: int) -> dict | None:
     body = Assistance.model_validate({key: ctx[key] for key in Assistance.model_fields})
     if context(conn, p, user.id, body) != ctx:
         raise HTTPException(403, "ASSIST_DENIED")
+    if not deliver:
+        return receipt(rid)
     params = {"p": pid, "r": rid}
     if not conn.scalar(text("""
         SELECT id FROM team_events WHERE project_id=:p AND action='ASSIST_DELIVERED'

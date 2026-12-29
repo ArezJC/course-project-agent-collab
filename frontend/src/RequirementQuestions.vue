@@ -29,10 +29,14 @@ const messages:Record<string,[string,string]>={
   CONTEXT_CHANGED:["项目或权限已变更。","Project or permissions changed."]
 }
 const problem=computed(()=>messages[props.run?.error_code ?? ""])
-watch(running,(active,_,cleanup)=>{
-  if(!active) return
-  const timer=window.setInterval(()=>emit("refresh"),2500)
-  cleanup(()=>window.clearInterval(timer))
+watch(()=>running.value && props.run?.run_id,(id,_,cleanup)=>{
+  if(!id) return
+  const stream=new EventSource(`/api/projects/${props.pid}/agent-runs/${id}/events`)
+  const refresh=()=>{stream.close();emit("refresh")}
+  stream.addEventListener("end",refresh)
+  stream.addEventListener("needs_human",refresh)
+  const timer=window.setInterval(()=>emit("refresh"),stream.readyState===EventSource.CLOSED?2500:10000)
+  cleanup(()=>{stream.close();window.clearInterval(timer)})
 },{immediate:true})
 const command=api.requirementCommand()
 const next=api.latestOnly()

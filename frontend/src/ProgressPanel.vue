@@ -23,6 +23,8 @@ const date=(v:string)=>new Date(v).toLocaleString(language.value)
 const person=(id:number|null)=>id?props.project.members.find(m=>m.id===id)?.display_name??"#"+id:t("待分配","Unassigned")
 const riskName=(k:api.Risk["kind"])=>({DUE:t("临期","Due soon"),BLOCKED:t("阻塞","Blocked"),OVERDUE:t("逾期","Overdue")})[k]
 const titles=computed<Record<string,string>>(()=>({
+  START_QA:t("发起验收","Acceptance started"),TASK_REOPENED:t("重开任务","Reopened"),
+  RETURN_FOR_REWORK:t("退回整改","Returned"),ARCHIVE:t("归档项目","Archived"),
   TASK_DISPATCHED:t("派发任务","Task dispatched"),TASK_STARTED:t("开始任务","Task started"),
   ASSIGNEE_CHANGED:t("更换负责人","Reassigned"),
   SUBMITTED:t("提交送审","Submitted"),RULE_REVIEW:t("规则审查","Rule review"),
