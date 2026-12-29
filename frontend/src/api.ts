@@ -23,7 +23,7 @@ export type Detail = Project & {
   requirement_run_id?:number|null
   planning?:Planning|null
 }
-const events=["REPOSITORY_BOUND","REPOSITORY_REVOKED","SNAPSHOT_VERIFIED","PLAN_CREATED","PLAN_REVISED","PLAN_ACCEPTED","PLAN_REJECTED","PROJECT_CREATED","REQUIREMENT_STARTED","REQUIREMENT_ANSWERED",
+const events=["REPOSITORY_BOUND","REPOSITORY_REVOKED","SNAPSHOT_VERIFIED","PLAN_CREATED","PLAN_REVISED","PLAN_ACCEPTED","PLAN_REJECTED","PROJECT_CREATED","REQUIREMENT_STARTED","REQUIREMENT_ANSWERED","REQUIREMENT_RETRIED",
   "SRS_REVISED","SRS_REJECTED","SRS_ACCEPTED"] as const
 export type Item={id:string,kind:string,text:string,related_ids:string[]}
 type Spec={title:string,scope:string,items:Item[],missing_questions:[]}

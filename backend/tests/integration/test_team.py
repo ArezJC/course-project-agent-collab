@@ -240,3 +240,39 @@ def test_pending_target_removed(api):
     assert post(b, f"{p}/transfers/{tid}/accept").status_code == 409
     assert a.get(p).json()["project_role"] == "LEADER"
     assert any(e["action"] == "TRANSFER_CANCELLED" for e in a.get(p + "/timeline").json())
+
+
+def test_emergency_assignment_reason_is_teacher_only(team, api, engine):
+    """当前与旧版应急转派均隐藏理由，普通组长转派仍可追溯。"""
+    leader, member, p, _ = team
+    teacher = client(api, "teacher")
+    task = p + "/tasks/T1"
+    pid = int(p.split("/")[-1])
+    assert reassign(leader, task, 2).status_code == 204
+    with engine.begin() as db:
+        db.execute(text("UPDATE project_members SET active=0 WHERE project_id=:p AND user_id=2"),
+                   {"p": pid})
+    body = {"assignee_id": 1, "reason": "教师应急说明"}
+    assert teacher.put(task + "/assignee", json=body, headers=match(teacher, task)).status_code == 204
+    assert leader.put(p + "/members/2", headers=NEW).status_code == 204
+
+    def check():
+        for viewer in (leader, member, teacher):
+            events = viewer.get(p + "/timeline").json()
+            emergency, ordinary = [e for e in events if e["action"] == "ASSIGNEE_CHANGED"]
+            assert ordinary["detail"]["reason"] == "调整分工"
+            assert emergency["detail"]["assignee_id"] == 1
+            if viewer is teacher:
+                assert emergency["detail"]["reason"] == body["reason"]
+            else:
+                assert "reason" not in emergency["detail"]
+                assert body["reason"] not in viewer.get(p + "/timeline",
+                                                        params={"at": emergency["created_at"]}).text
+
+    check()
+    with engine.begin() as db:
+        db.execute(text("""
+            UPDATE team_events SET detail=JSON_REMOVE(detail,'$.emergency')
+            WHERE project_id=:p AND action='ASSIGNEE_CHANGED'
+        """), {"p": pid})
+    check()

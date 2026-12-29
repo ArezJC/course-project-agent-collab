@@ -39,3 +39,9 @@ test("用量未知和零分开，周报回执必须引用正式文档",()=>{
   assert.ok(api.usage({to:at,roles:[{...role,unknown:0,reserved:0,input_tokens:0,output_tokens:0,estimated_cny:"0.000000"}]}))
   assert.equal(api.brief({run_id:1,mode:"SAMPLE",status:"SUCCEEDED"}),false)
 })
+test("项目概览识别失败重发，时间轴保留独立事件",()=>{
+  const event={action:"REQUIREMENT_RETRIED",created_at:at}
+  assert.ok(api.detail({id:1,course_id:1,title:"样例",stage:"REQUIREMENT",stage_version:1,
+    project_role:"LEADER",initial_requirement:"",requirement_version:null,actions:[],members:[],activity:[event]}))
+  assert.ok(api.timeline([{...event,id:"log-1",track:"USER",actor_id:1,detail:{version:2}}]))
+})

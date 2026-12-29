@@ -101,7 +101,7 @@ def assign(conn: Connection, request: Request, p: RowMapping, uid: int, tid: str
     """), {"p": p.id, "t": tid, "s": status, "a": body.assignee_id})
     event(conn, uid, "ASSIGNEE_CHANGED", pid=p.id, task_id=tid, previous_id=task.assignee_id,
           previous_status=task.status, status=status, hours=task.hours, version=task.task_version+1,
-          previous_sha=task.start_sha, **body.model_dump())
+          previous_sha=task.start_sha, emergency=p.project_role == "TEACHER", **body.model_dump())
 
 
 def start(engine: Engine, request: Request, pid: int, tid: str, body: Start,

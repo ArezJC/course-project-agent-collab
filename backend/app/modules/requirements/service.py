@@ -96,6 +96,7 @@ def submit(
             check_material(body.changes.values(), 4500)
         elif body.user_input:
             check_material([body.user_input], 1800)
+    retry = False
     prior = changes = None
     if editing:
         target = gates.check_target(conn, project, gid, body.draft_version, previous)
@@ -114,6 +115,7 @@ def submit(
         if not previous or previous.status == "NEEDS_HUMAN":
             result = question_result(project, previous, answer, real)
         elif real and previous.status == "FAILED" and answer == "重新尝试":
+            retry = True
             result = json.loads(previous.result)
         elif previous.status == "SUCCEEDED":
             prior = gates.for_run(conn, pid, previous.run_id)
@@ -142,6 +144,8 @@ def submit(
     elif status == "SUCCEEDED":
         gates.publish(conn, project, rid, result, prior, changes)
     event = "REQUIREMENT_ANSWERED" if previous else "REQUIREMENT_STARTED"
+    if retry:
+        event = "REQUIREMENT_RETRIED"
     conn.execute(text("""
         INSERT INTO collaboration_logs
         (project_id,actor_type,actor_id,action,after_version,created_at)

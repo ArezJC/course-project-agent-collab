@@ -26,6 +26,7 @@ function activity(action:Detail["activity"][number]["action"]){
   if(action==="SRS_REVISED") return t("组长已提交草案修订","Leader submitted a revision")
   if(action==="SRS_ACCEPTED") return t("需求已锁定，进入架构与规划","Requirements locked. Planning started.")
   if(action==="REQUIREMENT_STARTED") return t("组长已开始需求追问","Leader started requirements questions")
+  if(action==="REQUIREMENT_RETRIED") return t("组长已重新发送需求请求","Leader retried the requirements request")
   if(action==="REQUIREMENT_ANSWERED") return t("组长已提交需求补答","Leader submitted an answer")
   return t("项目已创建，进入需求分析","Project created. Requirements stage started.")
 }

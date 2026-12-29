@@ -31,6 +31,7 @@ const titles=computed<Record<string,string>>(()=>({
   INSPECTED:t("教师巡检","Inspection"),WEEKLY_BRIEF:t("周报运行","Weekly brief"),
   DOCUMENT_PUBLISHED:t("发布文档","Published"),SRS_ACCEPTED:t("确认需求","Requirements confirmed"),
   PLAN_ACCEPTED:t("确认规划","Plan confirmed"),PROJECT_CREATED:t("立项","Project created"),
+  REQUIREMENT_RETRIED:t("需求重试","Requirements retry"),
   REQUIREMENT_ANSWERED:t("需求补答","Requirements answer"),REQUIREMENT_STARTED:t("需求追问","Questions"),
   GENERATE_SRS:t("需求分析","Requirements analysis"),GENERATE_PLAN:t("规划运行","Planning run"),
   PLAN_REVISED:t("调整规划","Plan revised"),PLAN_REJECTED:t("驳回规划","Plan rejected"),

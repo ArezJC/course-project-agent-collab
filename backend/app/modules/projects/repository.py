@@ -49,11 +49,23 @@ def members(conn, row) -> list[dict]:
              "resource_etag": f'"member-{row.id}-{m.id}-{m.version}"'} for m in rows]
 
 
+# 旧版把失败重发也记为补答。按同项目的唯一需求修订号和前序状态还原，不读取问题或回答。
+LOG_SELECT = """
+    SELECT l.id,l.actor_id,l.after_version,l.created_at,
+        CASE WHEN l.action='REQUIREMENT_ANSWERED' AND EXISTS (
+            SELECT 1 FROM agent_runs r JOIN agent_runs prev
+                ON prev.project_id=r.project_id AND prev.id=r.context_run_id
+            WHERE r.project_id=l.project_id AND r.actor_id=l.actor_id AND r.role_code='req_analyst'
+                AND r.input_revision=l.after_version AND r.action='GENERATE_SRS' AND r.mode='REAL'
+                AND prev.status='FAILED'
+        ) THEN 'REQUIREMENT_RETRIED' ELSE l.action END AS action
+    FROM collaboration_logs l WHERE l.project_id=:pid
+"""
+
+
 def detail(conn, row) -> dict:
-    logs = conn.execute(text("""
-        SELECT action,created_at FROM collaboration_logs WHERE project_id=:pid
-        ORDER BY created_at DESC,id DESC LIMIT 5
-    """), {"pid": row.id}).mappings()
+    logs = conn.execute(text(LOG_SELECT + " ORDER BY l.created_at DESC,l.id DESC LIMIT 5"),
+                        {"pid": row.id}).mappings()
     return {**row, "members": members(conn, row),
             "actions": ["VIEW_MEMBERS"], "requirement_version": None,
             "activity": [{"action": log.action, "created_at": log.created_at.replace(tzinfo=UTC)}

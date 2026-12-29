@@ -8,6 +8,7 @@ from sqlalchemy import Connection, text
 
 from app.common.clock import now
 from app.modules.progress.inspections import iso
+from app.modules.projects.repository import LOG_SELECT
 
 ACTIVE = {"REQUIREMENT_ANSWERED", "SRS_REVISED", "SRS_ACCEPTED", "PLAN_REVISED",
           "PLAN_ACCEPTED", "TASK_STARTED", "SUBMITTED", "TRANSFER_REQUESTED", "LEADER_CHANGED"}
@@ -26,10 +27,8 @@ def events(conn: Connection, pid: int, at: datetime, *, teacher: bool = False,
                       "track": "SYSTEM" if system else "USER", "action": row.action,
                       "detail": detail, "created_at": row.created_at, "order": (source, row.id)})
 
-    for row in conn.execute(text("""
-        SELECT id,actor_id,action,after_version,created_at FROM collaboration_logs
-        WHERE project_id=:p AND created_at<=:at
-    """), args).mappings():
+    for row in conn.execute(text(LOG_SELECT + " AND l.created_at<=:at"),
+                            {"pid": pid, "at": at}).mappings():
         add("log", row, {"version": row.after_version})
     for row in conn.execute(text("""
         SELECT t.task_id AS id,'TASK_DISPATCHED' AS action,t.baseline,t.plan_version,
@@ -42,8 +41,11 @@ def events(conn: Connection, pid: int, at: datetime, *, teacher: bool = False,
                               "hours": task["hours"], "version": row.plan_version,
                               "due_at": iso(row.due_at)}, True)
     for row in conn.execute(text("""
-        SELECT e.id,e.actor_id,e.action,e.detail,e.created_at,s.actor_id AS owner,t.due_at
-        FROM team_events e LEFT JOIN submissions s ON s.project_id=e.project_id
+        SELECT e.id,e.actor_id,e.action,e.detail,e.created_at,s.actor_id AS owner,t.due_at,
+            m.user_id AS member_actor
+        FROM team_events e LEFT JOIN project_members m
+            ON m.project_id=e.project_id AND m.user_id=e.actor_id
+        LEFT JOIN submissions s ON s.project_id=e.project_id
             AND s.id=JSON_EXTRACT(e.detail,'$.submission_id')
         LEFT JOIN tasks t ON t.project_id=s.project_id AND t.task_id=s.task_id
         WHERE e.project_id=:p AND e.created_at<=:at
@@ -51,7 +53,11 @@ def events(conn: Connection, pid: int, at: datetime, *, teacher: bool = False,
         detail = json.loads(row.detail)
         if row.action in ("ASSIST_DENIED", "ASSIST_READY"):
             continue
-        if row.action == "EMERGENCY_TRANSFER" and not teacher:
+        # 旧转派无标记。只有组长属于项目成员，退组仍保留成员记录，未知来源保守隐藏。
+        emergency = row.action == "EMERGENCY_TRANSFER" or (
+            row.action == "ASSIGNEE_CHANGED" and detail.get("emergency", row.member_actor is None)
+        )
+        if emergency and not teacher:
             detail.pop("reason", None)
         if row.action in ("RULE_REVIEW", "TEACHER_REVIEW"):
             # 旧事件仅在首次派发后截止不可编辑的 P0 版本补读。

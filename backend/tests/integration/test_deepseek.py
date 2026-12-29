@@ -346,3 +346,28 @@ def test_concurrent_reservation(case, engine, monkeypatch, global_limit):
         assert db.scalar(text("SELECT reserved FROM model_budgets WHERE scope_id=:p"), {"p": pid}) == 100
         metering.settle(db, rid, winner, None, 0, "NOT_SENT", unsent=True)
         assert db.scalar(text("SELECT used+reserved FROM model_budgets WHERE scope_id=0")) == used
+
+
+def test_retry_is_not_an_answer(case, engine):
+    """首次失败后只重发，协作次数必须为零。旧事件按失败的前序运行识别。"""
+    c, pid, path, run, calls, replies, _ = case
+    replies.extend([provider.Reply(error="PROVIDER_TIMEOUT"), ASK])
+    failed = run("initial")
+    assert failed["status"] == "FAILED"
+    retry = run("retry", failed, "重新尝试")
+    assert retry["status"] == "NEEDS_HUMAN"
+    assert run("retry", failed, "重新尝试") == retry and len(calls) == 2
+
+    def check():
+        assert c.get(path + "/statistics").json()["members"][0]["active_events"] == 0
+        actions = [e["action"] for e in c.get(path + "/timeline").json()]
+        assert actions.count("REQUIREMENT_RETRIED") == 1 and "REQUIREMENT_ANSWERED" not in actions
+        assert c.get(path).json()["activity"][0]["action"] == "REQUIREMENT_RETRIED"
+
+    check()
+    with engine.begin() as db:
+        db.execute(text("""
+            UPDATE collaboration_logs SET action='REQUIREMENT_ANSWERED'
+            WHERE project_id=:p AND action='REQUIREMENT_RETRIED'
+        """), {"p": pid})
+    check()
