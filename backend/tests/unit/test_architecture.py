@@ -106,7 +106,7 @@ def test_api_contract(monkeypatch, demo):
     inputs.update({"/api/courses": ["Course"], TEAM + "/transfers": ["Transfer"],
                    TEAM + "/tasks/{tid}/start": ["Start"]})
     if demo:
-        inputs[PROJECT + "/agent-runs"] = ["GenerateSRS", "GeneratePlan"]
+        inputs[PROJECT + "/agent-runs"] = ["GenerateSRS", "GeneratePlan", "Assistance"]
         inputs[GATE + "/revisions"] = ["Revision"]
         inputs[GATE + "/decision"] = ["Decision"]
     assert models == inputs

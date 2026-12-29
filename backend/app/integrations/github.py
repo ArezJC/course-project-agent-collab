@@ -109,10 +109,19 @@ class GitHub:
         """只取所选分支一层，不检出、不递归、禁用钩子。"""
         if not valid_branch(branch) or not SHA.fullmatch(sha):
             raise RemoteError
+        self._fetch(cwd, "refs/heads/" + branch, sha, deadline)
+
+    def fetch_base(self, cwd: Path, sha: str, deadline: float) -> None:
+        """只取任务开始时系统记录的完整提交对象。"""
+        if not SHA.fullmatch(sha):
+            raise RemoteError
+        self._fetch(cwd, sha, sha, deadline)
+
+    def _fetch(self, cwd: Path, ref: str, sha: str, deadline: float) -> None:
         git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "fetch.fsckObjects=true"]
         run([*git, "init", "--bare", "--template="], cwd, self.ssh, deadline)
         run([*git, "fetch", "--depth=1", "--no-tags", "--no-recurse-submodules",
-             "--no-auto-maintenance", self.url, "refs/heads/" + branch], cwd, self.ssh, deadline)
+             "--no-auto-maintenance", self.url, ref], cwd, self.ssh, deadline)
         actual = run([*git, "rev-parse", "--verify", "FETCH_HEAD^{commit}"], cwd, self.ssh, deadline)
         if actual.strip() != sha.encode():
             raise Moved

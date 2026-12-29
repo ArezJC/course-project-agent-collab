@@ -12,7 +12,7 @@
 | 身份与接入 | 同源服务器会话、HttpOnly Cookie、Origin 与 CSRF 校验 | 实现登录、注销和对象授权。开发用 Vite 代理，整栈验收用 Nginx。禁止前端保存服务密钥或把角色字段当作授权。 |
 | 智能体 | 一个真实模型适配器、Pydantic 结构校验、LangGraph 局部复核图、SSE | 角色配置按版本固定。业务库恢复待决，图只编排生成和复核。样例与实测分开 |
 | 对象存储 | RustFS，后端通过 S3 兼容接口读写私有桶 | 原件和快照按版本独立保存，导出副本可重建。需单独管理服务凭据、持久卷、容量和备份。 |
-| 代码、文件与调度 | Git CLI、python-docx、PyMuPDF、APScheduler | 受限后台进程按项目和绑定隔离取件，解析 DOCX/PDF，规则巡检。P1 增加第二平台、回调及 Word 导出 |
+| 代码、文件与调度 | Git CLI、defusedxml、Poppler、APScheduler | 受限后台进程按项目和绑定隔离取件，解析 DOCX/PDF，规则巡检。P1 增加第二平台、回调及 Word 导出 |
 | 本机开发 | Arch Linux 应用进程 + 本机 Docker Engine 的 MySQL 8.4 | 前后端在主机热更新与调试，每次运行使用独立临时容器和随机回环端口。性能验收另用目标部署。保留 Docker Compose 作为 NFR-04 的验收路径。 |
 | 验证 | node:test、vue-tsc、Vite build、pytest、TestClient、真实 MySQL、RustFS 与 HTTP 烟测 | 单元测试定位分支，真实数据库检查约束和事务，浏览器另验交互。用例、环境和未跑项分开记录。 |
 
@@ -93,3 +93,9 @@
 ### 课程与团队协作
 
 `modules/collaboration` 中 courses 处理课程和画像，members 处理团队与交接，tasks 负责依赖、任务与开始基线，router 组装项目接口。`common/commands.py` 负责条件头、命令回执与事件写入。校验身份与对象后核对回执，再执行状态迁移。源码开始在两次短事务之间读取默认分支，第二次复核成员、阶段、任务、依赖与绑定。前端 CourseSettings 管理大厅表单，TeamPanel 管理交接与看板。
+
+## 步骤 5 · 交付与复核
+
+`modules/delivery` 的 router 限制请求体并组装接口，assistance 处理本人辅助，reports 在有资源上限的子进程中解析文件，source 复用仓库绑定和 Git 快照，review 只读已校验的冻结对象。前端 DeliveryPanel 位于 TeamPanel 的各任务卡中。报告使用 python-multipart、defusedxml 和系统 Poppler，避免加载 Office 或执行被提交内容。解析器只继承受控的程序路径和语言环境，资源限制不能代替生产隔离。
+
+上传前、对象写入后各做一次权限校验。源码领取和发布分别复核目标，外部 I/O 不持事务锁。正式提交和规则轮次与任务状态同一事务提交。后台仅定位证据、检测明确缺失，按检查编号记录语义未知，禁止由样例推断业务通过。超过两分钟仍排队的有效轮次由守护任务重新读取原件，发布时再核对轮次。重复复核不能重复推进任务。

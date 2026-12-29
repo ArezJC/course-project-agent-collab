@@ -49,7 +49,7 @@ def enqueue(conn: Connection, project: RowMapping, uid: int, access: Access,
     args = {"p": pid, "u": uid, "k": key}
     prev = conn.execute(text("""
         SELECT id,body_hash FROM snapshot_jobs
-        WHERE project_id=:p AND actor_id=:u AND request_key=:k FOR UPDATE
+        WHERE task_id IS NULL AND project_id=:p AND actor_id=:u AND request_key=:k FOR UPDATE
     """), args).mappings().first()
     if prev:
         if prev.body_hash != digest:
@@ -73,7 +73,7 @@ def expire(engine: Engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("""
             UPDATE snapshot_jobs SET status='FAILED',error_code='TIMEOUT'
-            WHERE active_slot IS NOT NULL AND lease_until<=:t
+            WHERE (active_slot IS NOT NULL OR active_task IS NOT NULL) AND lease_until<=:t
         """), {"t": now()})
 
 
@@ -98,7 +98,7 @@ def invalid(conn: Connection, job: RowMapping, access: Access) -> str | None:
 
 def finish(conn: Connection, job: RowMapping, error: str | None,
            evidence: tuple[str, int, str] | None = None) -> None:
-    status = "STALE" if error in ("HEAD_MOVED", "BINDING_CHANGED") else "FAILED"
+    status = "STALE" if error in ("HEAD_MOVED", "BINDING_CHANGED", "TASK_STATE", "TASK_BLOCKED", "DEVELOPMENT_REQUIRED") else "FAILED"
     if not error and evidence:
         key, size, digest = evidence
         conn.execute(text("""
@@ -144,7 +144,7 @@ def process(engine: Engine, access: Access, jid: int) -> None:
     with engine.connect() as conn:
         job = conn.execute(text("SELECT * FROM snapshot_jobs WHERE id=:j"),
                            {"j": jid}).mappings().one()
-    if not tick(engine, access, job):
+    if job.task_id or not tick(engine, access, job):
         return
     error = evidence = None
     try:
@@ -169,11 +169,11 @@ def process(engine: Engine, access: Access, jid: int) -> None:
 
 SELECT = """
     SELECT j.id AS job_id,j.binding_version,j.branch,j.sha,j.status,j.error_code,
-           s.sha256,s.size_bytes FROM snapshot_jobs j LEFT JOIN verification_snapshots s
-           ON j.project_id=s.project_id AND j.id=s.job_id WHERE j.project_id=:p
+           s.sha256,s.size_bytes,j.task_id,d.id AS submission_id FROM snapshot_jobs j LEFT JOIN verification_snapshots s
+           ON j.project_id=s.project_id AND j.id=s.job_id LEFT JOIN submissions d ON d.job_id=j.id WHERE j.project_id=:p
 """
 
 
 def listing(conn: Connection, pid: int) -> list[dict]:
     return [dict(row) for row in conn.execute(
-        text(SELECT + " ORDER BY j.id DESC LIMIT 20"), {"p": pid}).mappings()]
+        text(SELECT + " AND j.task_id IS NULL ORDER BY j.id DESC LIMIT 20"), {"p": pid}).mappings()]

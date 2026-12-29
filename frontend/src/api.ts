@@ -178,14 +178,15 @@ export async function request<T>(path:string, valid:(v:unknown)=>v is T, write?:
   const headers = new Headers()
   if(write) {
     headers.set("X-Requested-With","cpac")
-    if(write.body) headers.set("Content-Type","application/json")
+    if(write.body && !(write.body instanceof FormData)) headers.set("Content-Type","application/json")
     if(write.csrf) headers.set("X-CSRF-Token",write.csrf)
     if(write.etag) headers.set(write.etag==="*" ? "If-None-Match":"If-Match",write.etag)
     if(write.key) headers.set("Idempotency-Key",write.key)
   }
   const response = await fetch(path, {
     headers, method:write ? write.method ?? "POST":"GET", credentials:"same-origin", redirect:"error",
-    body:JSON.stringify(write?.body), signal:AbortSignal.timeout((path.includes("/repository") || path.endsWith("/start")) ? 35000 : 15000),
+    body:write?.body instanceof FormData ? write.body : JSON.stringify(write?.body),
+    signal:AbortSignal.timeout(/(repository|start|refs|submissions)/.test(path) ? 35000 : 15000),
   })
   let rid=response.headers.get("X-Request-ID") ?? ""
   let data:unknown = null
@@ -391,3 +392,34 @@ export const work=(v:unknown):v is Work[]=>Array.isArray(v) && v.every(a=>record
     (d.kind==="HARD" || d.kind==="SOFT") && typeof d.blocks_start==="boolean" && typeof d.blocks_submit==="boolean") &&
   a.start_blocked===a.dependencies.some(d=>d.blocks_start) && a.submit_blocked===a.dependencies.some(d=>d.blocks_submit) &&
   Array.isArray(a.checks) && a.checks.every(c=>record(c) && nonempty(c.check_id) && nonempty(c.check_text)))
+
+export type Reference={reference:string,explanation:string,verification:string}
+export const assistance=(v:unknown):v is {result:Reference}=>record(v) && v.action==="ASSIST" &&
+  record(v.result) && nonempty(v.result.reference) && str(v.result.explanation) && str(v.result.verification)
+export const selection=(v:unknown):v is {repo_binding_version:number,repository:string,heads:Record<string,string>} =>
+  record(v) && id(v.repo_binding_version) && nonempty(v.repository) && record(v.heads) && Object.values(v.heads).every(gitSha)
+export const submitted=(v:unknown):v is {submission_id:number}=>record(v) && id(v.submission_id)
+type Evidence={id:string,rule:string,checks:{check_id:string,item_id:string,check_text:string,observation:"UNKNOWN"}[],path?:string,lines?:number[],unit?:string,locations?:Record<string,number>}
+export type ReviewRound={
+  submission_id:number,version_no:number,actor_id:number,review_round:number,review_status:string,
+  reason:string,format:string,sha256:string,sha:string|null,branch:string|null,withdrawn:boolean,
+  evidence:Evidence[],comparison:{available:boolean,base_sha:string|null,added?:string[],removed?:string[],modified?:string[]}|null
+}
+export type History={rounds:ReviewRound[],job:{job_id:number,status:string,error_code:string|null}|null}
+function comparison(v:unknown){
+  return v===null || (record(v) && typeof v.available==="boolean" &&
+    (v.base_sha===null || gitSha(v.base_sha)) && (!v.available ||
+      [v.added,v.removed,v.modified].every(a=>Array.isArray(a) && a.every(str))))
+}
+export const history=(v:unknown):v is History=>record(v) && Array.isArray(v.rounds) &&
+  (v.job===null || (record(v.job) && id(v.job.job_id) && str(v.job.status) &&
+    (v.job.error_code===null || str(v.job.error_code)))) &&
+  v.rounds.every(r=>record(r) && id(r.submission_id) && id(r.version_no) && id(r.actor_id) &&
+    id(r.review_round) && str(r.review_status) && ["QUEUED","INCONCLUSIVE","PASS","FAIL"].includes(r.review_status) &&
+    str(r.reason) && typeof r.withdrawn==="boolean" && str(r.sha256) && /^[0-9a-f]{64}$/.test(r.sha256) &&
+    (r.format==="zip"?gitSha(r.sha) && str(r.branch):["pdf","docx"].some(k=>k===r.format) && r.sha===null) &&
+    comparison(r.comparison) && Array.isArray(r.evidence) && r.evidence.every(e=>record(e) && nonempty(e.id) &&
+      nonempty(e.rule) && Array.isArray(e.checks) && e.checks.every(c=>record(c) && nonempty(c.check_id) &&
+        nonempty(c.item_id) && nonempty(c.check_text) && c.observation==="UNKNOWN") &&
+      (e.path===undefined || str(e.path)) && (e.lines===undefined || (Array.isArray(e.lines) && e.lines.every(id))) &&
+      (e.locations===undefined || (record(e.locations) && Object.values(e.locations).every(id)))))

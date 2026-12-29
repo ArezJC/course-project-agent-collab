@@ -74,7 +74,8 @@ def assign(conn: Connection, request: Request, p: RowMapping, uid: int, tid: str
                  (not task.assignee_id or any(m["id"] == task.assignee_id for m in team)))):
             raise HTTPException(403, "LEADER_REQUIRED")
     condition(request, etag(task))
-    if task.status not in ("TODO", "IN_PROGRESS", "REJECTED"):
+    pending = task.status == "PENDING_REVIEW"
+    if pending != body.withdraw or task.status not in ("TODO", "IN_PROGRESS", "REJECTED", "PENDING_REVIEW"):
         raise HTTPException(409, "TASK_STATE")
     if body.assignee_id == task.assignee_id:
         raise HTTPException(409, "NO_CHANGE")
@@ -83,7 +84,17 @@ def assign(conn: Connection, request: Request, p: RowMapping, uid: int, tid: str
         new = members.membership(conn, p.id, body.assignee_id)
         if not new or not new.active:
             raise HTTPException(409, "INVALID_MEMBER")
-    status = "TODO" if task.status == "IN_PROGRESS" else task.status
+    if pending:
+        args = {"p": p.id, "t": tid, "v": task.task_version}
+        sid = conn.scalar(text("""
+            SELECT id FROM submissions WHERE project_id=:p AND task_id=:t AND task_version=:v
+            AND withdrawn=0 FOR UPDATE
+        """), args)
+        if not sid:
+            raise HTTPException(409, "TASK_STATE")
+        conn.execute(text("UPDATE submissions SET withdrawn=1 WHERE id=:id"), {"id": sid})
+        event(conn, uid, "SUBMISSION_WITHDRAWN", pid=p.id, task_id=tid, submission_id=sid)
+    status = "TODO" if pending or task.status == "IN_PROGRESS" else task.status
     conn.execute(text("""
         UPDATE tasks SET assignee_id=:a,status=:s,task_version=task_version+1,
             start_sha=NULL,start_binding=NULL WHERE project_id=:p AND task_id=:t

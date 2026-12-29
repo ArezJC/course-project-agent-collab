@@ -10,7 +10,7 @@ from app.modules.projects.schemas import ProjectInput
 
 
 def create_router(engine: Engine, settings: Settings, cfg: Provider | None,
-                  snapshot_project: int | None = None) -> APIRouter:
+                  snapshot_project: int | None = None, delivery: bool = False) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/projects")
@@ -24,6 +24,8 @@ def create_router(engine: Engine, settings: Settings, cfg: Provider | None,
             detail = service.overview(conn, user, project_id, settings.demo, cfg)
             if project_id == snapshot_project:
                 detail["actions"].append("VIEW_REPOSITORY")
+            if delivery:
+                detail["actions"].append("VIEW_DELIVERY")
             return detail
 
     @router.get("/api/projects/{project_id}/members")

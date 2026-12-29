@@ -39,6 +39,7 @@ class Transfer(StrictModel):
 
 
 class Assignment(StrictModel):
+    withdraw: bool = False
     assignee_id: Identifier | None
     reason: Reason
 

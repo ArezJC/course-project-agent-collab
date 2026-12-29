@@ -5,6 +5,7 @@ from sqlalchemy import Engine
 from app.agents import runtime
 from app.integrations.llm.provider import Provider
 from app.modules.auth import service as auth
+from app.modules.delivery import assistance
 from app.modules.planning.schemas import GeneratePlan
 from app.modules.requirements.schemas import GenerateSRS, Revision
 from app.modules.runs import service
@@ -24,15 +25,17 @@ def create_router(engine: Engine, cfg: Provider | None) -> APIRouter:
         return receipt
 
     @router.post("/api/projects/{project_id}/agent-runs", status_code=202)
-    def generate(project_id: int, body: GenerateSRS | GeneratePlan, request: Request,
+    def generate(project_id: int, body: GenerateSRS | GeneratePlan | assistance.Assistance, request: Request,
                  tasks: BackgroundTasks):
+        if isinstance(body, assistance.Assistance):
+            return assistance.submit(engine, request, project_id, body)
         return submit_run(project_id, body, request, tasks)
 
     @router.get("/api/projects/{project_id}/agent-runs/{run_id}")
     def read_run(project_id: int, run_id: int, request: Request):
         request.state.project_id = project_id
         with auth.transaction(engine, request) as (conn, user):
-            return service.read(conn, user, project_id, run_id)
+            return assistance.read(conn, user, project_id, run_id) or service.read(conn, user, project_id, run_id)
 
     @router.post("/api/projects/{project_id}/gates/{gate_id}/revisions", status_code=202)
     def revise(project_id: int, gate_id: int, body: Revision, request: Request,

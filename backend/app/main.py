@@ -12,10 +12,12 @@ from app.core.exceptions import register_handlers
 from app.core.middleware import register_middleware
 from app.db.engine import database
 from app.integrations.llm.provider import Provider
+from app.integrations.rustfs import Storage
 from app.modules.auth import router as auth
 from app.modules.collaboration import courses as management
 from app.modules.collaboration import router as collaboration
 from app.modules.courses import router as courses
+from app.modules.delivery import review, router as delivery
 from app.modules.documents import router as documents
 from app.modules.gates import router as gates
 from app.modules.projects import router as projects
@@ -26,10 +28,11 @@ from app.modules.snapshots.bindings import Access
 log = logging.getLogger("uvicorn.error")
 
 
-def create_app(*, access: Access | None = None) -> FastAPI:
+def create_app(*, access: Access | None = None, storage: Storage | None = None) -> FastAPI:
     settings = Settings.load()
     cfg = Provider.load() if settings.demo else None
     engine = database()
+    store = access.storage if access else storage
 
     async def watchdog() -> None:
         while True:
@@ -37,6 +40,8 @@ def create_app(*, access: Access | None = None) -> FastAPI:
                 await asyncio.to_thread(runtime.expire, engine)
                 if access:
                     await asyncio.to_thread(jobs.expire, engine)
+                if store:
+                    await asyncio.to_thread(review.recover, engine, store)
             except Exception as exc:
                 log.error("model_watchdog_error=%s", type(exc).__name__)
             await asyncio.sleep(5)
@@ -62,8 +67,10 @@ def create_app(*, access: Access | None = None) -> FastAPI:
     app.include_router(management.create_router(engine))
     app.include_router(collaboration.create_router(engine, access if settings.demo else None))
     scope = access.project if settings.demo and access else None
-    app.include_router(projects.create_router(engine, settings, cfg, scope))
+    app.include_router(projects.create_router(engine, settings, cfg, scope, settings.demo and bool(store)))
     if settings.demo:
+        if store:
+            app.include_router(delivery.create_router(engine, store, access))
         if access:
             app.include_router(snapshots.create_router(engine, access))
         app.include_router(runs.create_router(engine, cfg))

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue"
 import { ElButton } from "element-plus"
 import { UserFilled, List } from "@element-plus/icons-vue"
+import DeliveryPanel from "./DeliveryPanel.vue"
 import * as api from "./api"
 import { t } from "./ui"
 
@@ -73,14 +74,20 @@ function start(task:api.Work){
   perform(()=>api.request(base+"/tasks/"+task.task_id+"/start",api.started,{body,key,csrf}))
 }
 function assign(task:api.Work){
+  const withdraw=task.status==="PENDING_REVIEW"
+  if(withdraw && !window.confirm(t("撤回当前送审并转派？原件将保留。","Withdraw this submission and reassign? Evidence will be retained."))) return
   perform(()=>api.request(base+"/tasks/"+task.task_id+"/assignee",api.empty,{csrf,method:"PUT",
-    etag:task.resource_etag,body:{assignee_id:nextOwner.value,reason:handoff.value}}))
+    etag:task.resource_etag,body:{withdraw,assignee_id:nextOwner.value,reason:handoff.value}}))
+}
+function statusLabel(state:string){
+  return ({TODO:t("待开始","To do"),IN_PROGRESS:t("进行中","In progress"),PENDING_REVIEW:t("待审查","In review"),
+    REJECTED:t("待整改","Revision required"),DONE:t("已完成","Done")} as Record<string,string>)[state]
 }
 function owner(id:number|null){
   return id ? props.project.members.find(m=>m.id===id)?.display_name ?? t("已离组","Former member") : t("待认领","Unassigned")
 }
 function canAssign(task:api.Work){
-  return ["TODO","IN_PROGRESS","REJECTED"].includes(task.status) &&
+  return ["TODO","IN_PROGRESS","REJECTED","PENDING_REVIEW"].includes(task.status) &&
     (leader || (teacher && (!props.project.members.some(m=>m.role==="LEADER") ||
       (task.assignee_id && !props.project.members.some(m=>m.id===task.assignee_id)))))
 }
@@ -138,7 +145,7 @@ watch(()=>props.project,refresh)
         <article v-for="task in tasks" :key="task.task_id">
           <div class="bar">
             <strong>{{task.task_id}} · {{task.title}}</strong>
-            <span class="tag">{{task.status==="IN_PROGRESS"?t("进行中","In progress"):task.status==="TODO"?t("待开始","To do"):task.status}}</span>
+            <span class="tag">{{statusLabel(task.status)}}</span>
           </div>
           <p>{{owner(task.assignee_id)}} · {{task.hours}} h · {{task.due_at.slice(0,10)}} UTC · {{task.delivery}}</p>
           <p v-for="d in task.dependencies" :key="d.predecessor">{{d.predecessor}} ·
@@ -166,6 +173,8 @@ watch(()=>props.project,refresh)
             <input v-model.trim="handoff" required maxlength="300" :placeholder="t('交接原因','Reason')">
             <ElButton native-type="submit" :disabled="task.assignee_id===nextOwner">{{t("确认调整","Confirm")}}</ElButton>
           </form>
+          <DeliveryPanel :project="project" :task="task" :uid="uid" :csrf="csrf"
+            @refresh="refresh" @expired="emit('expired')"/>
         </article>
       </template>
     </fieldset>

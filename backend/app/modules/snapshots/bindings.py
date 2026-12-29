@@ -124,6 +124,6 @@ def change(conn: Connection, pid: int, uid: int, repo: str, branch: str, *, revo
            "branch": branch, "revoked": revoke, "t": now()})
     conn.execute(text("DELETE FROM repository_grants WHERE project_id=:p"), {"p": pid})
     conn.execute(text("""
-        UPDATE snapshot_jobs SET status='STALE',error_code='BINDING_CHANGED' WHERE active_slot=:p
+        UPDATE snapshot_jobs SET status='STALE',error_code='BINDING_CHANGED' WHERE project_id=:p AND status IN ('QUEUED','RUNNING')
     """), {"p": pid})
     log(conn, pid, uid, "REPOSITORY_REVOKED" if revoke else "REPOSITORY_BOUND", version)

@@ -93,6 +93,7 @@ def main():
     parser.add_argument("--deepseek", action="store_true", help="本次演示使用 DeepSeek")
     parser.add_argument("--port", type=int, default=8010)
     parser.add_argument("--web-port", type=int, default=5173)
+    parser.add_argument("--delivery", action="store_true", help="启用临时 RustFS 交付演示")
     parser.add_argument("--github-fixture", metavar="OWNER/REPO",
                         help="仅授权演示项目 1 的组长读取指定 GitHub 测试仓库")
     args = parser.parse_args()
@@ -138,7 +139,10 @@ def main():
             try:
                 access = (Access(1, 1, source, stack.enter_context(temporary_storage(docker)))
                           if source else None)
-                app = create_app(access=access) if access else create_app()
+                if args.delivery and not access:
+                    app = create_app(storage=stack.enter_context(temporary_storage(docker)))
+                else:
+                    app = create_app(access=access) if access else create_app()
             finally:
                 os.environ.pop(local_env.KEY, None)
             if args.action == "demo":

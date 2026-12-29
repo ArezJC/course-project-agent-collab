@@ -182,3 +182,18 @@ P 为 /api/projects/{project_id}。沿用会话、同源、CSRF 和 Idempotency-
 | GET P/timeline | 当前成员与任课教师可读最近 100 条团队事件。应急交接原因仅教师可见，后续与统计时间轴整合 |
 
 项目详情的 assistance_policy 为当前课程设置。规划确认后，实际状态和责任应读任务接口，不能从冻结的 WBS 推断。未授权组外对象返回 404，权限不足 403，版本条件缺失 428，冲突 412，业务状态冲突 409。
+
+<a id="stage-5"></a>
+## 步骤 5 · 交付与审查接口
+
+演示 P 为 `/api/projects/{pid}`，T 为 `P/tasks/{tid}`。沿用同源、会话、CSRF。以下 POST 都要求 Idempotency-Key。写入主体以登录会话为准，归档不可写。
+
+| 请求 | 业务体与结果 |
+| --- | --- |
+| POST P/agent-runs | ASSIST 传 action、task_id、task_version、level（SCAFFOLD_ONLY 或 FULL），202 返回运行编号。仅本人 GET P/agent-runs/{id} 在重新核权后读取，首次交付计一次事件 |
+| GET T/refs | 当前可送审的源码负责人读取 repository、repo_binding_version 和 heads |
+| POST T/submissions | 源码 JSON 含 task_version、repo_binding_version、branch、expected_sha，202 后查询 P/capture-jobs/{jid}。报告 multipart 仅含 task_version 和 file，校验并写入后 201 返回 submission_id。相同业务字段和文件内容重试可复用回执 |
+| GET T/submissions、GET T/submissions/{id} | 列表为 rounds（新版本、新轮在前）和最近取件 job。详情给指定版的最新轮次。withdrawn 标出已经撤回的历史版本 |
+| GET P/artifacts/{id} | 按当前项目权限回读并下载提交原件。缺失或摘要异常 409，存储不可用 503 |
+| POST T/submissions/{id}/review-decisions | 仅任课教师处理当前 INCONCLUSIVE 轮，传 review_round、decision、reason、evidence_ids。RETRY 原件追加轮次，PASS 完成，FAIL 退回，冲突 409 |
+| PUT T/assignee | 转派在审任务须强 ETag、withdraw 为 true、assignee_id 和 reason，原提交撤回，任务回到 TODO |

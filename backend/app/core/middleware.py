@@ -25,7 +25,7 @@ def register_middleware(app: FastAPI, settings: Settings) -> None:
                   or "/enrollments/" in request.url.path
                   or request.url.path.endswith(("/policy", "/transfers", "/assignee", "/start"))
                   or (settings.demo and request.url.path.endswith(("/agent-runs", "/decision", "/revisions",
-                      "/repository", "/repository/authorizations", "/repository/captures"))))
+                      "/repository", "/repository/authorizations", "/repository/captures", "/review-decisions"))))
                   and request.headers.get("content-type", "").partition(";")[0].strip().lower()
                   != "application/json"):
                 response = failure(request, 415, "UNSUPPORTED_MEDIA_TYPE")

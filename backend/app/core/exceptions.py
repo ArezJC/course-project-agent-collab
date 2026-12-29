@@ -5,6 +5,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteError
 
 MESSAGES = {
+    "ASSIST_DENIED": "请核对课程策略、任务责任与当前版本",
+    "REVIEW_CHANGED": "审查轮次已变化或已处理，请刷新",
+    "INVALID_REPORT": "请上传有效的 DOCX 或 PDF 报告（最大 10 MiB）",
     "INVALID_LOGIN": "账号或密码不正确", "LOGIN_REQUIRED": "请重新登录",
     "NOT_FOUND": "资源不存在或不可见", "CSRF_FAILED": "请刷新页面后重试",
     "ORIGIN_DENIED": "请求来源无效", "INVALID_INPUT": "请检查输入内容",
