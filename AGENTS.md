@@ -23,6 +23,8 @@
 | 后端完整回归（含临时 MySQL 和 RustFS） | `uv run --directory backend --frozen python local.py check` |
 | 本地演示（先构建前端） | `uv run --directory backend --frozen python local.py demo` |
 
+督导、周报、贡献与用量位于 `backend/app/modules/progress/`，文档查询与导出位于 `backend/app/modules/documents/`。按[步骤 6](docs/development/local-development.md#stage-6)使用 `--delivery` 验证 RustFS 导出。演示巡检和周报仅使用本地规则，保持项目锁内无外部 I/O。
+
 交付与审查位于 `backend/app/modules/delivery/`。报告测试和演示需要 Linux 的 `prlimit`、`pdfinfo` 和 `pdftotext`。按[步骤 5](docs/development/local-development.md#stage-5)运行 `uv run --directory backend --frozen python local.py demo --delivery` 可仅启动本机临时存储与报告交付。源码演示须另有测试仓库授权。
 
 课程、画像、成员交接和任务由 `backend/app/modules/collaboration/` 管理。按[步骤 4](docs/development/local-development.md#stage-4)用不同账号复验，协作写操作需核对版本、权限和事件。

@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.agents import runtime as model_runs
+from app.agents.versions import freeze
 from app.common.clock import now
 from app.common.idempotency import command_hash
 from app.integrations.llm import provider
@@ -132,10 +133,10 @@ def submit(
     rid = conn.execute(text("""
         INSERT INTO agent_runs
         (project_id,actor_id,role_code,action,mode,status,input_revision,context_run_id,
-         user_input,result,request_key,body_hash,created_at)
+         user_input,result,request_key,body_hash,created_at,role_versions)
         VALUES (:pid,:uid,'req_analyst',:action,:mode,:status,:revision,:parent,
-                :answer,:result,:key,:digest,:now)
-    """), params).lastrowid
+                :answer,:result,:key,:digest,:now,:roles)
+    """), {**params, "roles": freeze("req_analyst", "arch_planner")}).lastrowid
     if real:
         model_runs.enqueue(conn, cfg, project, rid, previous, prior, changes, result)
     elif status == "SUCCEEDED":

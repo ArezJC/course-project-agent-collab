@@ -155,6 +155,9 @@ def test_failure_no_retry(case, engine, reply, code, state):
     assert r["attempts"][0]["state"] == state and not r["gate"]
     assert run("first") == r and len(calls) == 1
     if state == "UNKNOWN":
+        role, = c.get(path + "/usage").json()["roles"]
+        assert role["unknown"] == 1 and role["input_tokens"] is None
+        assert role["reserved"] > 0 and role["estimated_cny"] is None
         with engine.begin() as db:
             for _ in range(2):
                 metering.settle(db, r["run_id"], 1, (4, 3), 10, "LATE")
@@ -304,6 +307,9 @@ def test_zero_usage(case, engine):
     replies.append(provider.Reply(json.dumps(ASK), (0, 0)))
     attempt, = run("free")["attempts"]
     assert attempt["state"] == "SETTLED" and attempt["estimated_cny"] == "0.000000"
+    role, = c.get(path + "/usage").json()["roles"]
+    assert role["input_tokens"] == role["output_tokens"] == role["unknown"] == 0
+    assert role["estimated_cny"] == "0.000000"
     with engine.connect() as db:
         assert db.execute(text("SELECT used,reserved FROM model_budgets WHERE scope_id=:p"),
                           {"p": pid}).one() == (0, 0)

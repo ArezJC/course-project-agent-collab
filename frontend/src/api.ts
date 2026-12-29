@@ -174,7 +174,8 @@ export const requestId = (error:unknown) => error instanceof ApiError ? error.re
 
 type Write = {body?:object, csrf?:string, key?:string,method?:"PUT"|"DELETE",etag?:string}
 export async function request<T>(path:string, valid:(v:unknown)=>v is T, write?:Write):Promise<T> {
-  if (!/^\/api\/[a-zA-Z0-9_/?=&-]+$/.test(path)) throw new Error("Invalid endpoint")
+  if (!/^\/api\/[a-zA-Z0-9_/?=&-]+$/.test(path) &&
+      !/^\/api\/projects\/\d+\/(statistics|timeline)\?at=[0-9T:.Z-]+$/.test(path)) throw new Error("Invalid endpoint")
   const headers = new Headers()
   if(write) {
     headers.set("X-Requested-With","cpac")
@@ -424,3 +425,63 @@ export const history=(v:unknown):v is History=>record(v) && Array.isArray(v.roun
         nonempty(c.item_id) && nonempty(c.check_text) && c.observation==="UNKNOWN") &&
       (e.path===undefined || str(e.path)) && (e.lines===undefined || (Array.isArray(e.lines) && e.lines.every(id))) &&
       (e.locations===undefined || (record(e.locations) && Object.values(e.locations).every(id)))))
+
+const instant=(v:unknown)=>str(v) && v.endsWith("Z") && Number.isFinite(Date.parse(v))
+const optionalId=(v:unknown)=>v===null || id(v)
+const taskCode=(v:unknown)=>str(v) && /^T[1-9]\d*$/.test(v)
+export type Risk={id:number,task_id:string,kind:"BLOCKED"|"OVERDUE"|"DUE",advice:string|null,
+  opened_at:string,created_at:string,facts:{version:number,status:string,due_at:string|null,
+    assignee_id:number|null,blocked_by:string[]}}
+export type Scan={checked_at:string|null,failed_at:string|null,risks:Risk[]}
+export const scan=(v:unknown):v is Scan=>record(v) && (v.checked_at===null || instant(v.checked_at)) &&
+  (v.failed_at===null || instant(v.failed_at)) && Array.isArray(v.risks) &&
+  (v.checked_at!==null || !v.risks.length) && v.risks.every(r=>record(r) && id(r.id) && taskCode(r.task_id) &&
+    (r.kind==="BLOCKED" || r.kind==="OVERDUE" || r.kind==="DUE") && (r.advice===null || nonempty(r.advice)) &&
+    instant(r.opened_at) && instant(r.created_at) && record(r.facts) && id(r.facts.version) &&
+    nonempty(r.facts.status) && optionalId(r.facts.assignee_id) && (r.facts.due_at===null || instant(r.facts.due_at)) &&
+    Array.isArray(r.facts.blocked_by) && r.facts.blocked_by.every(taskCode))
+export const inspected=(v:unknown):v is {checked_at:string,changes:number}=>record(v) &&
+  instant(v.checked_at) && tokens(v.changes)
+export const brief=(v:unknown):v is {run_id:number,document_id:number}=>record(v) && id(v.run_id) &&
+  id(v.document_id) && v.status==="SUCCEEDED" && v.mode==="SAMPLE"
+export type Stats={at:string,task_count:number,hours:number,on_time:number,members:{
+  id:number,display_name:string,accepted:number,on_time:number,hours:number,active_events:number,
+  assisted:number,assist_rate:number|null,tasks:{task_id:string,hours:number,assisted:boolean,on_time:boolean}[]
+}[]}
+export const stats=(v:unknown):v is Stats=>record(v) && instant(v.at) && tokens(v.task_count) &&
+  tokens(v.hours) && tokens(v.on_time) && Array.isArray(v.members) && v.members.every(m=>record(m) &&
+    id(m.id) && nonempty(m.display_name) && tokens(m.accepted) && tokens(m.hours) && tokens(m.active_events) &&
+    tokens(m.assisted) && tokens(m.on_time) && Array.isArray(m.tasks) && m.tasks.length===m.accepted &&
+    m.tasks.every(a=>record(a) && taskCode(a.task_id) && id(a.hours) &&
+      typeof a.assisted==="boolean" && typeof a.on_time==="boolean") &&
+    m.tasks.filter(a=>a.assisted).length===m.assisted && m.tasks.filter(a=>a.on_time).length===m.on_time &&
+    m.tasks.reduce((n,a)=>n+a.hours,0)===m.hours && new Set(m.tasks.map(a=>a.task_id)).size===m.accepted &&
+    (m.accepted===0?m.assist_rate===null:m.assist_rate===Number(m.assisted)/Number(m.accepted)))
+export type Entry={id:string,track:"USER"|"SYSTEM",actor_id:number|null,action:string,
+  created_at:string,detail:Record<string,unknown> & {document_id?:number}}
+export const timeline=(v:unknown):v is Entry[]=>Array.isArray(v) && v.every(e=>record(e) &&
+  nonempty(e.id) && nonempty(e.action) && instant(e.created_at) && record(e.detail) &&
+  (e.detail.document_id===undefined || id(e.detail.document_id)) &&
+  (e.track==="USER"?id(e.actor_id):e.track==="SYSTEM" && e.actor_id===null))
+export const kinds=["SRS","ARCHITECTURE","WBS","REVIEW","WEEKLY"] as const
+export type Publication={id:number,kind:typeof kinds[number],source_ref:string,version:number,
+  created_at:string,is_current:boolean,issuer_id:number|null,task_id:string|null,submission_id:number|null,
+  requirement_version:number,plan_version:number|null}
+const publication=(v:unknown):v is Publication=>record(v) && id(v.id) && kinds.some(k=>k===v.kind) &&
+  id(v.version) && instant(v.created_at) && nonempty(v.source_ref) && typeof v.is_current==="boolean" &&
+  id(v.requirement_version) && optionalId(v.plan_version) && optionalId(v.issuer_id) &&
+  (v.kind==="REVIEW"?taskCode(v.task_id) && id(v.submission_id):v.task_id===null && v.submission_id===null)
+export const publications=(v:unknown):v is Publication[]=>Array.isArray(v) && v.every(publication)
+export function selectedDocument(doc:Publication){
+  return (v:unknown):v is Publication & {markdown:string}=>record(v) && nonempty(v.markdown) &&
+    publication(v) && v.id===doc.id && v.version===doc.version && v.source_ref===doc.source_ref && v.kind===doc.kind
+}
+export type Usage={to:string,roles:{role:string,attempts:number,unknown:number,reserved:number,
+  input_tokens:number|null,output_tokens:number|null,estimated_cny:string|null,unpriced:number}[]}
+export const usage=(v:unknown):v is Usage=>record(v) && instant(v.to) && Array.isArray(v.roles) &&
+  v.roles.every(r=>record(r) && nonempty(r.role) && id(r.attempts) && tokens(r.unknown) && tokens(r.unpriced) &&
+    tokens(r.reserved) && (r.input_tokens===null?r.output_tokens===null && r.estimated_cny===null:
+      tokens(r.input_tokens) && tokens(r.output_tokens)) &&
+    (r.estimated_cny===null || (str(r.estimated_cny) && /^\d+\.\d{6}$/.test(r.estimated_cny))))
+export const versions=(v:unknown):v is {versions:Record<string,string>}=>record(v) && record(v.versions) &&
+  Object.keys(v.versions).length===5 && Object.values(v.versions).every(nonempty)

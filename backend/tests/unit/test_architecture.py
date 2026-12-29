@@ -67,6 +67,12 @@ STANDARD.update({
     ("get", TEAM + "/timeline"): 200,
 })
 DEMO = {
+    ("get", TEAM + "/statistics"): 200,
+    ("get", TEAM + "/usage"): 200,
+    ("get", TEAM + "/risks"): 200,
+    ("post", TEAM + "/inspections"): 200,
+    ("get", "/api/agents"): 200,
+    ("get", "/api/admin/usage"): 200,
     ("post", "/api/auth/demo/{username}"): 200,
     ("post", PROJECT + "/agent-runs"): 202,
     ("get", PROJECT + "/agent-runs/{run_id}"): 200,
@@ -106,7 +112,8 @@ def test_api_contract(monkeypatch, demo):
     inputs.update({"/api/courses": ["Course"], TEAM + "/transfers": ["Transfer"],
                    TEAM + "/tasks/{tid}/start": ["Start"]})
     if demo:
-        inputs[PROJECT + "/agent-runs"] = ["GenerateSRS", "GeneratePlan", "Assistance"]
+        inputs[PROJECT + "/agent-runs"] = ["GenerateSRS", "GeneratePlan", "Assistance", "WeeklyBrief"]
+        inputs[TEAM + "/inspections"] = ["Inspection"]
         inputs[GATE + "/revisions"] = ["Revision"]
         inputs[GATE + "/decision"] = ["Decision"]
     assert models == inputs

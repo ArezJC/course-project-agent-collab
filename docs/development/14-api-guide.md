@@ -179,7 +179,7 @@ P 为 /api/projects/{project_id}。沿用会话、同源、CSRF 和 Idempotency-
 | GET/POST P/transfers、POST P/transfers/{tid}/accept | 查询待交接，发起传 target_id，教师异常指定另传非空 reason。接受不传正文，限指定成员 |
 | GET P/tasks、GET T、PUT T/assignee | 任务行含 resource_etag、依赖、检查和责任。调整传 assignee_id 与 reason，空负责人可认领。普通改派仅组长，教师只在缺有效组长或原负责人失权时应急处理 |
 | POST T/start | 传 task_version，未分配任务原子认领，返回新版本与 start_sha。硬边未完成或软边缺对应契约时拒绝开始，前置全部完成前 submit_blocked 为真 |
-| GET P/timeline | 当前成员与任课教师可读最近 100 条团队事件。应急交接原因仅教师可见，后续与统计时间轴整合 |
+| GET P/timeline | 当前成员与任课教师可读最近 100 条团队事件。应急交接原因仅教师可见，步骤 6 已整合项目双轨时间轴 |
 
 项目详情的 assistance_policy 为当前课程设置。规划确认后，实际状态和责任应读任务接口，不能从冻结的 WBS 推断。未授权组外对象返回 404，权限不足 403，版本条件缺失 428，冲突 412，业务状态冲突 409。
 
@@ -197,3 +197,21 @@ P 为 /api/projects/{project_id}。沿用会话、同源、CSRF 和 Idempotency-
 | GET P/artifacts/{id} | 按当前项目权限回读并下载提交原件。缺失或摘要异常 409，存储不可用 503 |
 | POST T/submissions/{id}/review-decisions | 仅任课教师处理当前 INCONCLUSIVE 轮，传 review_round、decision、reason、evidence_ids。RETRY 原件追加轮次，PASS 完成，FAIL 退回，冲突 409 |
 | PUT T/assignee | 转派在审任务须强 ETag、withdraw 为 true、assignee_id 和 reason，原提交撤回，任务回到 TODO |
+
+<a id="stage-6"></a>
+## 步骤 6 · 项目督导、统计与文档
+
+沿用 P = `/api/projects/{pid}`、当前会话和项目权限。新增路由仅在演示模式注册。写入沿用同源 JSON、CSRF 和 Idempotency-Key。时间戳以 UTC 返回。移出后历史数据同样不可读。
+
+| 接口 | 本机演示行为 |
+| --- | --- |
+| GET P/risks | 最近成功 checked_at、失败 failed_at 和仍活动的 risks。首次未扫描时两时间为空。每项有连续期 id、任务、类型、首次和变化时间、状态与依赖快照、角色版本和建议。建议为空表示解释不可用 |
+| POST P/inspections | 任课教师在开发阶段提交 `{}`，返回 checked_at 和变化数 changes。重复请求键读原回执。新键复查不重复产生相同风险事件 |
+| POST P/agent-runs | 组长或任课教师在开发阶段提交 `{"action":"WEEKLY_BRIEF"}`，202 返回样例运行和 document_id。按项目和课程周去重，GET P/agent-runs/{id} 读取冻结结果。周报可由当前组员查看 |
+| GET P/statistics、P/timeline | 可选 at 为带时区的截止时间，含该时点，不接受未来时间。统计回放完整历史，时间轴返回最近 100 条，按时间和来源编号倒序，人工与系统分轨。应急原因仅教师可见 |
+| GET P/documents、P/documents/{id} | 类型 SRS、ARCHITECTURE、WBS、REVIEW、WEEKLY。列表含签发人、生成时间、来源、版本、当前标记与任务、提交、运行引用。详情增加 markdown。审查按任务连续编号，周报按项目编号 |
+| GET P/documents/{id}/download?format=md | 冻结正文的 UTF-8 副本。启用 RustFS 时按项目、文档、版本和模板定位，缺失或损坏仅重建副本，返回前复验当前授权。存储不可用返回 503。原始证据另走 P/artifacts/{id}，缺失或不符返回 409 |
+| GET /api/agents | 已登录用户查看五角色只读版本。新运行详情返回 role_versions，旧库没有记录时返回 null。真实供应商配置仍以运行的 config_version 为准 |
+| GET P/usage、GET /api/admin/usage | 前者限当前项目，后者仅 ADMIN。可选 from、to 带时区，左闭右开。按尝试创建时间与角色汇总，返回尝试数、未知数、未释放预留、已知输入输出、已知估费和未定价数。无记录为 roles 空数组，未知量不计作零 |
+
+承接数和估时按成员与任务去重，团队按任务去重并含待分配任务。已通过且未被后续事件失效的轮次按决定时点和截止快照比较，归当轮负责人。辅助占比为本人成功收到辅助的不同任务数除以本人不同承接任务数，无承接时为空。主动事件仅计需求补答和修订、需求与规划确认、规划修订、开始任务、提交和主动发起或接受交接。后台重试、自动审查、查看和被动接收均不计。统计不产生评分。

@@ -20,6 +20,7 @@ from app.modules.courses import router as courses
 from app.modules.delivery import review, router as delivery
 from app.modules.documents import router as documents
 from app.modules.gates import router as gates
+from app.modules.progress import inspections, router as progress
 from app.modules.projects import router as projects
 from app.modules.runs import router as runs
 from app.modules.snapshots import jobs, router as snapshots
@@ -46,13 +47,21 @@ def create_app(*, access: Access | None = None, storage: Storage | None = None) 
                 log.error("model_watchdog_error=%s", type(exc).__name__)
             await asyncio.sleep(5)
 
+    async def supervise() -> None:
+        while True:
+            try:
+                await asyncio.to_thread(inspections.scheduled, engine)
+            except Exception as exc:
+                log.error("inspection_scheduler_error=%s", type(exc).__name__)
+            await asyncio.sleep(60)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        task = asyncio.create_task(watchdog()) if settings.demo else None
+        workers = [asyncio.create_task(job()) for job in (watchdog, supervise)] if settings.demo else []
         try:
             yield
         finally:
-            if task:
+            for task in workers:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
@@ -73,7 +82,8 @@ def create_app(*, access: Access | None = None, storage: Storage | None = None) 
             app.include_router(delivery.create_router(engine, store, access))
         if access:
             app.include_router(snapshots.create_router(engine, access))
+        app.include_router(progress.create_router(engine))
         app.include_router(runs.create_router(engine, cfg))
         app.include_router(gates.create_router(engine))
-        app.include_router(documents.create_router(engine))
+        app.include_router(documents.create_router(engine, store))
     return app

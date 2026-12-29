@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import HTTPException, Request
 from sqlalchemy import Connection, Engine, text
 
+from app.agents.versions import freeze
 from app.common.clock import now
 from app.common.commands import event
 from app.common.idempotency import command_hash
@@ -92,10 +93,10 @@ def submit(engine: Engine, request: Request, pid: int, body: Assistance) -> dict
                 """), args)
                 rid = conn.execute(text("""
                     INSERT INTO agent_runs(project_id,actor_id,role_code,action,mode,status,
-                        input_revision,result,request_key,body_hash,created_at)
-                    VALUES (:p,:u,'dev_assistant','ASSIST','SAMPLE','SUCCEEDED',:rev,:r,:k,:h,:t)
-                """), {**args, "rev": rev, "r": json.dumps({"context": fresh, "output": output}),
-                       "h": digest, "t": now()}).lastrowid
+                        input_revision,result,request_key,body_hash,created_at,role_versions)
+                    VALUES (:p,:u,'dev_assistant','ASSIST','SAMPLE','SUCCEEDED',:rev,:r,:k,:h,:t,:roles)
+                """), {**args, "roles": freeze("dev_assistant"), "rev": rev,
+                       "r": json.dumps({"context": fresh, "output": output}), "h": digest, "t": now()}).lastrowid
                 event(conn, user.id, "ASSIST_READY", pid=pid, task_id=body.task_id, run_id=rid)
                 return receipt(rid)
             uid, ctx = user.id, fresh

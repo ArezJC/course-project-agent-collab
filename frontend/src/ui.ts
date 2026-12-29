@@ -30,3 +30,8 @@ watchEffect(()=>{
   document.documentElement.dataset.theme=theme.value
   document.title=t("课研协作","Course Studio")
 })
+
+export function statusLabel(state:string){
+  return ({TODO:t("待开始","To do"),IN_PROGRESS:t("进行中","In progress"),PENDING_REVIEW:t("待审查","In review"),
+    REJECTED:t("待整改","Revision required"),DONE:t("已完成","Done")} as Record<string,string>)[state] ?? state
+}

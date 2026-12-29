@@ -1,5 +1,5 @@
 """项目协作接口，读写均重新校验项目可见性。"""
-import json
+from datetime import datetime
 
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import Engine, text
@@ -7,6 +7,8 @@ from sqlalchemy import Engine, text
 from app.modules.auth.service import transaction
 from app.modules.collaboration import members, tasks
 from app.modules.collaboration.schemas import Assignment, Start, Transfer
+from app.modules.progress import history
+from app.modules.progress.inspections import iso
 from app.modules.projects.repository import project
 from app.modules.snapshots.bindings import Access
 
@@ -69,19 +71,11 @@ def create_router(engine: Engine, access: Access | None) -> APIRouter:
         return tasks.start(engine, request, pid, tid, body, access)
 
     @router.get("/timeline")
-    def timeline(pid: int, request: Request):
+    def timeline(pid: int, request: Request, at: datetime | None = None):
         with transaction(engine, request) as (conn, user):
             p = project(conn, user, pid)
-            rows = conn.execute(text("""
-                SELECT actor_id,action,detail,created_at FROM team_events
-                WHERE project_id=:p ORDER BY id DESC LIMIT 100
-            """), {"p": pid}).mappings()
-            history = []
-            for row in rows:
-                detail = json.loads(row.detail)
-                if p.project_role != "TEACHER" and row.action == "EMERGENCY_TRANSFER":
-                    detail.pop("reason", None)
-                history.append({**row, "created_at": row.created_at.isoformat() + "Z", "detail": detail})
-            return history
+            rows = history.events(conn, pid, history.cutoff(at), timeline=True,
+                                  teacher=p.project_role == "TEACHER")
+            return [{**r, "created_at": iso(r["created_at"])} for r in reversed(rows[-100:])]
 
     return router

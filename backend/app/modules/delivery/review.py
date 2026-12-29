@@ -10,6 +10,7 @@ from fastapi import HTTPException, Request
 from pydantic import Field
 from sqlalchemy import Connection, Engine, RowMapping, text
 
+from app.agents.versions import VERSIONS
 from app.common.clock import now
 from app.common.commands import Command, event
 from app.common.schemas import StrictModel
@@ -19,6 +20,7 @@ from app.modules.auth.service import transaction
 from app.modules.collaboration import tasks
 from app.modules.collaboration.schemas import Identifier
 from app.modules.delivery import reports
+from app.modules.documents.repository import publish_review
 from app.modules.projects.repository import project
 
 SELECT = """
@@ -136,8 +138,14 @@ def transition(conn: Connection, row: RowMapping, result: str, reason: str, evid
         conn.execute(text("""
             UPDATE tasks SET status=:s,task_version=task_version+1 WHERE project_id=:p AND task_id=:t
         """), {**args, "s": "DONE" if result == "PASS" else "REJECTED"})
+    doc = publish_review(conn, row, result, reason, evidence, teacher, args["now"])
+    task = tasks.load(conn, row.project_id, row.task_id)
     event(conn, teacher or row.actor_id, "TEACHER_REVIEW" if teacher else "RULE_REVIEW",
           pid=row.project_id, task_id=row.task_id, submission_id=row.id, review_round=row.round_no,
+          occurred_at=args["now"], document_id=doc, rule_version=VERSIONS["quality_reviewer"],
+          assignee_id=row.actor_id, version=task.task_version,
+          decided_at=args["now"].isoformat() + "Z",
+          due_at=task.due_at.isoformat() + "Z" if task.due_at else None,
           verdict=result, evidence_ids=[e["id"] for e in evidence])
 
 

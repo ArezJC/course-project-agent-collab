@@ -1,12 +1,15 @@
 """演示模式下的需求、规划运行与草案修订。"""
+import json
+
 from fastapi import APIRouter, BackgroundTasks, Request
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from app.agents import runtime
 from app.integrations.llm.provider import Provider
 from app.modules.auth import service as auth
 from app.modules.delivery import assistance
 from app.modules.planning.schemas import GeneratePlan
+from app.modules.progress import weekly
 from app.modules.requirements.schemas import GenerateSRS, Revision
 from app.modules.runs import service
 
@@ -25,8 +28,12 @@ def create_router(engine: Engine, cfg: Provider | None) -> APIRouter:
         return receipt
 
     @router.post("/api/projects/{project_id}/agent-runs", status_code=202)
-    def generate(project_id: int, body: GenerateSRS | GeneratePlan | assistance.Assistance, request: Request,
+    def generate(project_id: int, body: GenerateSRS | GeneratePlan | assistance.Assistance | weekly.WeeklyBrief,
+                 request: Request,
                  tasks: BackgroundTasks):
+        if isinstance(body, weekly.WeeklyBrief):
+            with auth.transaction(engine, request, write=True) as (conn, user):
+                return weekly.submit(conn, user, project_id, request)
         if isinstance(body, assistance.Assistance):
             return assistance.submit(engine, request, project_id, body)
         return submit_run(project_id, body, request, tasks)
@@ -35,7 +42,13 @@ def create_router(engine: Engine, cfg: Provider | None) -> APIRouter:
     def read_run(project_id: int, run_id: int, request: Request):
         request.state.project_id = project_id
         with auth.transaction(engine, request) as (conn, user):
-            return assistance.read(conn, user, project_id, run_id) or service.read(conn, user, project_id, run_id)
+            result = (weekly.read(conn, user, project_id, run_id)
+                      or assistance.read(conn, user, project_id, run_id)
+                      or service.read(conn, user, project_id, run_id))
+            roles = conn.scalar(text("""
+                SELECT role_versions FROM agent_runs WHERE project_id=:p AND id=:r
+            """), {"p": project_id, "r": run_id})
+            return {**result, "role_versions": json.loads(roles) if roles else None}
 
     @router.post("/api/projects/{project_id}/gates/{gate_id}/revisions", status_code=202)
     def revise(project_id: int, gate_id: int, body: Revision, request: Request,

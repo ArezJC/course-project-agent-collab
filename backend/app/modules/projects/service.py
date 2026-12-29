@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app.common.idempotency import validate_key
 from app.integrations.llm.provider import Provider
 from app.modules.courses.repository import COURSE_ACCESS, scope
-from app.modules.documents.repository import documents
+from app.modules.documents.repository import latest_srs
 from app.modules.planning import service as plan_service
 from app.modules.projects import repository as projects
 from app.modules.projects.schemas import ProjectInput
@@ -50,10 +50,10 @@ def overview(conn, user, project_id: int, demo: bool, cfg: Provider | None) -> d
     if demo and row.project_role == "TEACHER" and row.stage == "REQUIREMENT":
         data["actions"].append("VIEW_GATE_SUMMARY")
     if demo and row.stage != "REQUIREMENT":
-        docs = [d for d in documents(conn, project_id) if d.kind == "SRS"]
-        if docs:
-            data["requirement_version"] = docs[0].version
-            data["requirement_document_id"] = docs[0].id
+        doc = latest_srs(conn, project_id)
+        if doc:
+            data["requirement_version"] = doc.version
+            data["requirement_document_id"] = doc.id
             data["planning"] = plan_service.view(conn, row)
             if row.stage == "DESIGN_PLANNING" and row.project_role == "LEADER":
                 data["actions"].append("GENERATE_PLAN")

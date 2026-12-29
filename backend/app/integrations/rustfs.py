@@ -51,6 +51,9 @@ class Storage:
     def read(self, project: int, key: str, size: int, digest: str) -> bytes:
         if not re.fullmatch(rf"projects/{project}/snapshots/[a-f0-9]{{32}}", key) or not 0 < size <= MAX_BYTES:
             raise EvidenceMismatch
+        return self._verified(key, size, digest)
+
+    def _verified(self, key: str, size: int, digest: str) -> bytes:
         try:
             info = self.sdk.head_object(Bucket=self.bucket, Key=key)
             if info["ContentLength"] != size or info["Metadata"].get("sha256") != digest:
@@ -67,3 +70,19 @@ class Storage:
             raise StorageError from None
         except BotoCoreError:
             raise StorageError from None
+
+    def markdown(self, project: int, document: int, version: int, data: bytes) -> bytes:
+        """按冻结版本和模板定位可重建副本，绝不覆盖交付证据。"""
+        if not 0 < len(data) <= MAX_BYTES:
+            raise StorageError
+        digest = hashlib.sha256(data).hexdigest()
+        key = f"projects/{project}/exports/{document}/v{version}/template-1.md"
+        try:
+            return self._verified(key, len(data), digest)
+        except EvidenceMismatch:
+            try:
+                self.sdk.put_object(Bucket=self.bucket, Key=key, Body=data,
+                                    Metadata={"sha256": digest}, ContentType="text/markdown")
+            except (BotoCoreError, ClientError):
+                raise StorageError from None
+            return self._verified(key, len(data), digest)

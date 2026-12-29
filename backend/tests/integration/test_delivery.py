@@ -180,6 +180,20 @@ def test_report(team, storage, monkeypatch):
         assert post(teacher, url, body, "pass").json()["review_status"] == "PASS"
     assert b.get(t).json()["status"] == "DONE"
     assert len(b.get(t+"/submissions").json()["rounds"]) == 3
+    reports = [d for d in b.get(p+"/documents").json() if d["kind"] == "REVIEW"]
+    assert [d["version"] for d in reports] == [4, 3, 2, 1]
+    assert [d["is_current"] for d in reports] == [True, False, False, False]
+    assert reports[0]["issuer_id"] == 4 and reports[1]["issuer_id"] is None
+    for d, verdict in zip(reports, ("PASS", "INCONCLUSIVE", "INCONCLUSIVE", "FAIL"), strict=True):
+        link = p+"/documents/"+str(d["id"])
+        assert verdict in b.get(link).json()["markdown"]
+        assert teacher.get(link+"/download").text == b.get(link).json()["markdown"]
+    stats = b.get(p+"/statistics").json()
+    assert stats["on_time"] == stats["members"][1]["on_time"] == 1
+    assert stats["members"][1]["active_events"] == 3
+    assert a.get(p+"/statistics", params={"at": reports[0]["created_at"]}).json()["on_time"] == 1
+    at = reports[1]["created_at"]
+    assert a.get(p+"/statistics", params={"at": at}).json()["on_time"] == 0
     assert teacher.get(artifact).content == raw
 
 
@@ -288,3 +302,61 @@ def test_recover_interrupted_round(team, engine, storage, monkeypatch):
     assert post(teacher, path+"/review-decisions", body).status_code == 200
     assert b.get(t).json()["status"] == "REJECTED"
     assert b.get(path).json()["reason"] == body["reason"]
+
+
+def test_export_rebuild_and_revocation(team, storage, monkeypatch, engine):
+    a, b, _, peer, p, _ = team
+    pid = int(p.split("/")[-1])
+    doc = a.get(p+"/documents").json()[0]
+    url = p+"/documents/"+str(doc["id"])
+    data = b.get(url).json()["markdown"].encode()
+    assert peer.get(url+"/download").status_code == 404
+    assert b.get(url+"/download").content == data
+    key = f"projects/{pid}/exports/{doc['id']}/v{doc['version']}/template-1.md"
+    assert storage.sdk.head_object(Bucket=storage.bucket, Key=key)["ContentLength"] == len(data)
+    storage.sdk.delete_object(Bucket=storage.bucket, Key=key)
+    assert b.get(url+"/download").content == data
+    assert storage.sdk.head_object(Bucket=storage.bucket, Key=key)["ContentLength"] == len(data)
+    with monkeypatch.context() as m:
+        def fail(*args):
+            raise StorageError
+        m.setattr(storage, "markdown", fail)
+        response = b.get(url+"/download")
+        assert response.status_code == 503 and key not in response.text
+        assert b.get(url).json()["markdown"].encode() == data
+    export = storage.markdown
+
+    def revoke(*args):
+        raw = export(*args)
+        with engine.begin() as db:
+            db.execute(text("UPDATE project_members SET active=0 WHERE project_id=:p AND user_id=2"),
+                       {"p": pid})
+        return raw
+
+    monkeypatch.setattr(storage, "markdown", revoke)
+    assert b.get(url+"/download").status_code == 404
+    assert b.get(url).status_code == 404
+
+
+def test_transfer_statistics(team):
+    a, b, teacher, _, p, _ = team
+    task = p+"/tasks/T4"
+    if teacher.get(POLICY).json()["mode"] != "FULL":
+        assert teacher.put(POLICY, json={"mode": "FULL"}, headers=match(teacher, POLICY)).status_code == 204
+    run = post(b, p+"/agent-runs", {"action": "ASSIST", "level": "FULL",
+                                     "task_id": "T4", "task_version": 2})
+    assert run.status_code == 202
+    for _ in range(2):
+        assert b.get(p+"/agent-runs/"+str(run.json()["run_id"])).status_code == 200
+    before = a.get(p+"/statistics").json()
+    for uid in (1, 2, 1):
+        assert a.put(task+"/assignee", json={"assignee_id": uid, "reason": "交接测试"},
+                     headers=match(a, task)).status_code == 204
+    after = b.get(p+"/statistics").json()
+    assert before == b.get(p+"/statistics", params={"at": before["at"]}).json()
+    assert after["hours"] == before["hours"] and after["task_count"] == 4
+    leader, member = after["members"]
+    assert leader["accepted"] == before["members"][0]["accepted"] + 1
+    assert leader["assisted"] == 0
+    assert member["assisted"] == member["accepted"] == member["assist_rate"] == 1
+    assert member["active_events"] == 1

@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import text
 
+from app.agents.versions import freeze
 from app.common.clock import now
 from app.common.idempotency import command_hash
 from app.modules.planning import rules as planning
@@ -73,10 +74,10 @@ def submit(conn, user, pid: int, body: GeneratePlan, key: str | None) -> dict:
                   digest=digest, status=status, result=json.dumps(result, ensure_ascii=False))
     rid = conn.execute(text("""
         INSERT INTO agent_runs(project_id,actor_id,role_code,action,mode,status,input_revision,
-            context_run_id,user_input,result,request_key,body_hash,created_at)
+            context_run_id,user_input,result,request_key,body_hash,created_at,role_versions)
         VALUES (:pid,:uid,'arch_planner','GENERATE_PLAN','SAMPLE',:status,:v,:parent,
-                :answer,:result,:key,:digest,:now)
-    """), params).lastrowid
+                :answer,:result,:key,:digest,:now,:roles)
+    """), {**params, "roles": freeze("arch_planner", "req_analyst")}).lastrowid
     if not errors:
         conn.execute(text("""
             INSERT INTO workflow_gates(project_id,run_id,gate_kind,draft_version,draft,review,status,created_at)

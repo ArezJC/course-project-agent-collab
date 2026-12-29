@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ref } from "vue"
+import ProgressPanel from "./ProgressPanel.vue"
 import { Document, Clock, User, Check, Lock } from "@element-plus/icons-vue"
 import { stages, type Detail, type OverviewData } from "./api"
 import RequirementQuestions from "./RequirementQuestions.vue"
@@ -8,7 +10,9 @@ import PlanningPanel from "./PlanningPanel.vue"
 import SrsReview from "./SrsReview.vue"
 import { t, label, language } from "./ui"
 
-defineProps<{uid:number,project:OverviewData,csrf:string}>()
+const progress=ref<InstanceType<typeof ProgressPanel>>()
+defineExpose({show:(index:number)=>progress.value?.show(index)})
+defineProps<{demo:boolean,uid:number,project:OverviewData,csrf:string}>()
 defineEmits<{refresh:[],expired:[]}>()
 function activity(action:Detail["activity"][number]["action"]){
   if(action==="REPOSITORY_BOUND") return t("已验证只读仓库","Read-only repository verified")
@@ -34,6 +38,8 @@ function activity(action:Detail["activity"][number]["action"]){
       {{label(stage)}}
     </li>
   </ol>
+  <ProgressPanel v-if="demo" ref="progress" :project="project" :csrf="csrf"
+    :key="[project.id,project.project_role,project.stage].join('-')" @expired="$emit('expired')" @refresh="$emit('refresh')"/>
   <TeamPanel :project="project" :uid="uid" :csrf="csrf" :key="project.id+'-'+project.project_role+'-'+project.stage"
     @refresh="$emit('refresh')" @expired="$emit('expired')"/>
   <PlanningPanel v-if="project.planning" :project="project" :data="project.planning" :csrf="csrf"

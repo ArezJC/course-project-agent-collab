@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteError
 
 MESSAGES = {
+    "ADMIN_REQUIRED": "仅限平台管理员",
     "ASSIST_DENIED": "请核对课程策略、任务责任与当前版本",
     "REVIEW_CHANGED": "审查轮次已变化或已处理，请刷新",
     "INVALID_REPORT": "请上传有效的 DOCX 或 PDF 报告（最大 10 MiB）",

@@ -1,6 +1,7 @@
 """在调用者的鉴权事务内核对资源条件、写回幂等结果和审计事件。"""
 import json
 from dataclasses import dataclass
+from datetime import datetime
 
 from fastapi import HTTPException, Request
 from sqlalchemy import Connection, text
@@ -48,10 +49,10 @@ class Command:
 
 
 def event(conn: Connection, uid: int, action: str, *, pid: int | None = None,
-          cid: int | None = None, **detail: object) -> None:
+          cid: int | None = None, occurred_at: datetime | None = None, **detail: object) -> None:
     """事件与变更在同一事务中提交，仅记录调用方选定的业务字段。"""
     conn.execute(text("""
         INSERT INTO team_events(actor_id,course_id,project_id,action,detail,created_at)
         VALUES (:u,:c,:p,:a,:d,:t)
     """), {"u": uid, "c": cid, "p": pid, "a": action,
-           "d": json.dumps(detail, ensure_ascii=False), "t": now()})
+           "d": json.dumps(detail, ensure_ascii=False), "t": occurred_at or now()})

@@ -65,3 +65,9 @@ plan_versions 以项目及候选版本为主键，同项目同一需求版最多
 ## 0008_delivery · 正式提交和审查
 
 在 0007 上新增 snapshot_jobs.task_id、task_version。项目验证使用 active_slot，任务取件按项目和 active_task 限制同一任务的在途作业。正式命令通过 team_receipts 校验目标和内容。submissions 在项目与任务内递增版本，保存送审人、任务版本、可选作业、比较结果、格式、私有对象引用、大小、摘要和撤回标记。对外使用提交编号寻址原件。review_rounds 按项目、提交和轮次唯一，记录证据、判定、理由及教师。重试保留上轮，整改新建提交，撤回保留历史。验证快照不会出现在正式提交里。
+
+## 步骤 6 · 0009_progress
+
+- courses.time_zone 默认为 Asia/Shanghai。agent_runs.role_versions 保留运行引用的角色版本，既有运行不虚构版本。
+- inspections 按项目记录上次成功及失败时点。risk_periods 通过活动槽限制同一项目、任务和风险类型的活动期。risk_events 追加 OPEN、CHANGE、CLOSE 与事实、解释和版本。
+- documents.version 继续关联正式需求，plan_version 关联规划。source_ref 区分各提交轮次的意见或统计周，revision 为相应展示版本。旧轮次只迁移仍存在的已决定意见。新增正式报告后拒绝直接降级，需从配套备份还原。

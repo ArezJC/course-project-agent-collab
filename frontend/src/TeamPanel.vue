@@ -4,7 +4,7 @@ import { ElButton } from "element-plus"
 import { UserFilled, List } from "@element-plus/icons-vue"
 import DeliveryPanel from "./DeliveryPanel.vue"
 import * as api from "./api"
-import { t } from "./ui"
+import { t,statusLabel } from "./ui"
 
 const props=defineProps<{uid:number,project:api.OverviewData,csrf:string}>()
 const emit=defineEmits<{refresh:[],expired:[]}>()
@@ -78,10 +78,6 @@ function assign(task:api.Work){
   if(withdraw && !window.confirm(t("撤回当前送审并转派？原件将保留。","Withdraw this submission and reassign? Evidence will be retained."))) return
   perform(()=>api.request(base+"/tasks/"+task.task_id+"/assignee",api.empty,{csrf,method:"PUT",
     etag:task.resource_etag,body:{withdraw,assignee_id:nextOwner.value,reason:handoff.value}}))
-}
-function statusLabel(state:string){
-  return ({TODO:t("待开始","To do"),IN_PROGRESS:t("进行中","In progress"),PENDING_REVIEW:t("待审查","In review"),
-    REJECTED:t("待整改","Revision required"),DONE:t("已完成","Done")} as Record<string,string>)[state]
 }
 function owner(id:number|null){
   return id ? props.project.members.find(m=>m.id===id)?.display_name ?? t("已离组","Former member") : t("待认领","Unassigned")

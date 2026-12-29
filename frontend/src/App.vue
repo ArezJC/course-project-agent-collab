@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from "vue"
-import { Sunny, Moon, HomeFilled, School, SwitchButton, Monitor, ArrowRight } from "@element-plus/icons-vue"
+import { Sunny, Moon, HomeFilled, School, SwitchButton, Monitor, FolderOpened, DataAnalysis, ArrowRight } from "@element-plus/icons-vue"
 import * as api from "./api"
 import { language, theme, t, label } from "./ui"
 import Login from "./Login.vue"
@@ -8,6 +8,7 @@ import Lobby from "./Lobby.vue"
 import NewProject from "./NewProject.vue"
 import Overview from "./Overview.vue"
 
+const overview=ref<InstanceType<typeof Overview>>()
 const user=ref<api.Session>(),demo=ref(false),loading=ref(true),error=ref("")
 const courses=ref<api.Course[]>([]),projects=ref<api.Project[]>([])
 const detail=ref<Awaited<ReturnType<typeof api.projectDetail>>>()
@@ -205,6 +206,10 @@ async function start(){
       <div class="brand"><i/><span>{{t("课研协作","Course Studio")}}</span></div>
       <button @click="back" :title="home" :class="{active:!detail}"><School/><span>{{home}}</span></button>
       <button v-if="detail" class="active" :title="page" @click="open(detail.id)"><Monitor/><span>{{page}}</span></button>
+      <template v-if="detail && user.demo">
+        <button :title="t('督导与统计','Progress')" @click="overview?.show(0)"><DataAnalysis/><span>{{t("督导与统计","Progress")}}</span></button>
+        <button :title="t('文档中心','Documents')" @click="overview?.show(3)"><FolderOpened/><span>{{t("文档中心","Documents")}}</span></button>
+      </template>
       <div class="profile">
         <b class="avatar">{{user.user.display_name.slice(0,1)}}</b>
         <div>{{user.user.display_name}}<small>{{label(detail?.project_role ?? user.user.role)}}</small></div>
@@ -228,7 +233,7 @@ async function start(){
       </div>
       <NewProject v-else-if="create" ref="form" :courses="courses" :selected="selected" :csrf="user.csrf_token"
         @cancel="back" @created="open" @expired="clear" @denied="denied"/>
-      <Overview v-else-if="detail" :uid="user.user.id" :project="detail" :csrf="user.csrf_token"
+      <Overview ref="overview" v-else-if="detail" :demo="user.demo" :uid="user.user.id" :project="detail" :csrf="user.csrf_token"
         @refresh="open(detail.id,selected,true)" @expired="clear"/>
       <Lobby v-else :session="user" @expired="clear" :courses="courses" :course="course" :projects="projects" :role="user.user.role"
         @select="open(0,$event)" @open="open" @create="start"/>
