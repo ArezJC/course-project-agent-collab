@@ -1,11 +1,13 @@
 """正式交付端到端，使用临时 MySQL、RustFS 与离线 Git 对象。"""
 import hashlib
+import json
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
 
 from app.db.local_storage import temporary_storage
+from app.integrations.llm import provider
 from app.integrations.rustfs import EvidenceMismatch, StorageError
 from app.main import create_app
 from app.modules.delivery import assistance, reports, review
@@ -360,3 +362,298 @@ def test_transfer_statistics(team):
     assert leader["assisted"] == 0
     assert member["assisted"] == member["accepted"] == member["assist_rate"] == 1
     assert member["active_events"] == 1
+
+
+def test_change_preview_and_word_history(team, storage):
+    a, b, teacher, peer, p, _ = team
+    info = a.get(p).json()
+    url = p+"/requirement-changes"
+    body = {"requirement_version": 1, "plan_version": info["planning"]["version"], "kind": "PROMPT",
+            "item_id": "A2", "replacement": "时段已被占用，请另选时段", "reason": "统一提示"}
+    assert post(b, url, body).status_code == 403
+    assert post(teacher, url, body).status_code == 403
+    assert post(a, url, body, "preview").status_code == 201
+    assert post(a, url, body).status_code == 409
+    assert a.get(p).json()["requirement_version"] == 1
+    assert post(a, p+"/acceptance-rounds", {"stage_version": info["stage_version"]}).json()["code"] == "CHANGE_PENDING"
+    proposal = a.get(url).json()
+    assert proposal["impact"] == ["T3", "T4"]
+    verdict = {"decision": "ACCEPT", "impact": proposal["impact"]}
+    resolve = url+f"/{proposal['change_id']}/decision"
+    assert post(a, resolve, {**verdict, "impact": ["T4"]}).status_code == 409
+    assert post(a, resolve, verdict, "approve").json()["status"] == "ACCEPTED"
+    assert post(a, resolve, verdict, "approve").status_code == 200
+    assert a.get(url).json() is None
+    assert b.get(p).json()["requirement_version"] == 2
+    assert len(b.get(p).json()["planning"]["documents"]) == 2
+    work = b.get(p+"/tasks").json()
+    assert [t["task_version"] for t in work] == [2, 1, 2, 3]
+    assert all(len(t["checks"]) == 2 for t in work)
+    assert body["replacement"] in work[2]["checks"][1]["check_text"]
+    docs = b.get(p+"/documents").json()
+    assert len(docs) == 6
+    for d in docs:
+        download = p+f"/documents/{d['id']}/download?format=docx"
+        if d["kind"] == "WBS":
+            assert b.get(download).status_code == 422
+            continue
+        assert peer.get(download).status_code == 404
+        result = b.get(download)
+        assert result.status_code == 200 and result.headers["content-type"] == reports.TYPES["docx"]
+        text_lines, _ = reports.docx(result.content)
+        if d["kind"] == "SRS":
+            assert (body["replacement"] in "".join(text_lines)) == (d["version"] == 2)
+        key = f"projects/{info['id']}/exports/{d['id']}/v{d['version']}/template-1.docx"
+        storage.sdk.delete_object(Bucket=storage.bucket, Key=key)
+        assert b.get(download).content == result.content
+
+
+def test_prompt_changes_keep_acceptance_checks(team):
+    leader, member, _, _, project, _ = team
+    url = project + "/requirement-changes"
+    initial = member.get(project + "/tasks").json()
+    for version, prompt in enumerate(("时段已被占用", "请重新选择时段"), start=1):
+        plan = leader.get(project).json()["planning"]
+        body = {"requirement_version": version, "plan_version": plan["version"],
+                "kind": "PROMPT", "item_id": "A2", "replacement": prompt, "reason": "调整冲突提示"}
+        cid = post(leader, url, body).json()["change_id"]
+        preview = leader.get(url).json()
+        assert preview["impact"] == ["T3", "T4"]
+        assert preview["after"] == preview["before"].split("\n界面提示：")[0] + "\n界面提示：" + prompt
+        decision_data = {"decision": "ACCEPT", "impact": preview["impact"]}
+        assert post(leader, f"{url}/{cid}/decision", decision_data).status_code == 200
+        current = member.get(project + "/tasks").json()
+        for old, new in zip(initial, current, strict=True):
+            assert old["task_id"] == new["task_id"]
+            assert old["dependencies"] == new["dependencies"]
+            for previous, check in zip(old["checks"], new["checks"], strict=True):
+                expected = previous.copy()
+                if new["task_id"] in preview["impact"] and previous["item_id"] == "A2":
+                    expected["check_text"] += "\n界面提示：" + prompt
+                assert check == expected
+
+
+def test_stale_change_cancel(team):
+    a, b, _, _, p, _ = team
+    url = p+"/requirement-changes"
+    body = {"requirement_version": 1, "plan_version": a.get(p).json()["planning"]["version"],
+            "kind": "RULE", "item_id": "N1", "replacement": "仅开放一个预约", "reason": "规则调整"}
+    cid = post(a, url, body).json()["change_id"]
+    pending = a.get(url).json()
+    assert pending["impact"] == ["T1", "T2", "T3", "T4"]
+    assert upload(b, p+"/tasks/T4", docx("环境")).status_code == 201
+    path = url+f"/{cid}/decision"
+    assert post(a, path, {"decision": "ACCEPT", "impact": pending["impact"]}).status_code == 409
+    assert post(a, path, {"decision": "CANCEL", "impact": []}).status_code == 200
+    assert a.get(p).json()["requirement_version"] == 1
+
+
+@pytest.mark.parametrize("action", ["ACCEPT", "REJECT", "RESUBMIT"])
+def test_appeal_history(team, action):
+    a, b, teacher, peer, p, _ = team
+    task = p+"/tasks/T4"
+    raw = pdf("")
+    sid = upload(b, task, raw, fmt="pdf").json()["submission_id"]
+    sub = task+f"/submissions/{sid}"
+    verdict = {"review_round": 1, "decision": "FAIL", "reason": "记录不足", "evidence_ids": [f"E{sid}"]}
+    assert post(teacher, sub+"/review-decisions", verdict).status_code == 200
+    body = {"task_version": 4, "review_round": 1, "reason": "申请复核", "evidence": "复现记录与响应"}
+    assert post(a, sub+"/appeals", body).status_code == 403
+    pending = post(b, sub+"/appeals", body, "appeal").json()
+    assert post(b, sub+"/appeals", body, "appeal").json() == pending
+    assert post(b, sub+"/appeals", body).status_code == 409
+    path = sub+f"/appeals/{pending['appeal_id']}"
+    assert peer.get(path+"/evidence").status_code == 404
+    assert teacher.get(path+"/evidence").text == body["evidence"]
+    reply = {"decision": "REJECT" if action == "REJECT" else "ACCEPT", "reason": "复核补充记录"}
+    assert post(b, path+"/decision", reply).status_code == 403
+    if action == "RESUBMIT":
+        assert upload(b, task, docx("环境"), 4).status_code == 201
+        assert post(teacher, path+"/decision", reply).status_code == 409
+        assert b.get(sub).json()["appeal"]["status"] == "SUPERSEDED"
+    else:
+        assert post(teacher, path+"/decision", reply, "reply").status_code == 200
+        assert post(teacher, path+"/decision", reply, "reply").status_code == 200
+        if action == "ACCEPT":
+            assert upload(b, task, docx("环境"), 4).status_code == 409
+            assert b.get(task).json()["status"] == "PENDING_REVIEW"
+            assert post(teacher, sub+"/review-decisions", verdict).status_code == 409
+            verdict.update(review_round=2, decision="PASS", evidence_ids=[f"E{sid}", f"AP{pending['appeal_id']}"])
+            assert post(teacher, sub+"/review-decisions", verdict).status_code == 200
+            assert b.get(task).json()["status"] == "DONE"
+        else:
+            assert b.get(task).json()["status"] == "REJECTED"
+    assert b.get(p+f"/artifacts/{sid}").content == raw
+    assert b.get(task+"/submissions").json()["rounds"][-1]["review_status"] == "FAIL"
+
+
+def test_resubmit_during_appeal_verification(team, storage, monkeypatch):
+    """在教师完成首轮事务、尚未发布受理结果的窗口插入重提。"""
+    _, b, teacher, _, p, _ = team
+    task = p+"/tasks/T4"
+    sid = upload(b, task, pdf(""), fmt="pdf").json()["submission_id"]
+    sub = task+f"/submissions/{sid}"
+    verdict = {"review_round": 1, "decision": "FAIL", "reason": "缺记录", "evidence_ids": [f"E{sid}"]}
+    assert post(teacher, sub+"/review-decisions", verdict).status_code == 200
+    body = {"task_version": 4, "review_round": 1, "reason": "补充", "evidence": "记录"}
+    aid = post(b, sub+"/appeals", body).json()["appeal_id"]
+    read = storage.read
+    replacement = []
+
+    def interleave(*args):
+        data = read(*args)
+        if data == body["evidence"].encode() and not replacement:
+            result = upload(b, task, docx("环境"), 4)
+            assert result.status_code == 201
+            replacement.append(result.json()["submission_id"])
+        return data
+
+    monkeypatch.setattr(storage, "read", interleave)
+    reply = post(teacher, sub+f"/appeals/{aid}/decision", {"decision": "ACCEPT", "reason": "核验"})
+    assert len(replacement) == 1 and replacement[0] != sid
+    assert reply.status_code == 409 and reply.json()["code"] == "REVIEW_CHANGED"
+    assert b.get(sub).json()["appeal"]["status"] == "SUPERSEDED"
+    rows = b.get(task+"/submissions").json()["rounds"]
+    assert len(rows) == 2 and rows[0]["submission_id"] == replacement[0]
+
+
+def test_appeal_cannot_replace_missing_section(team):
+    _, b, teacher, _, p, _ = team
+    task = p+"/tasks/T4"
+    raw = docx("环境")
+    sid = upload(b, task, raw).json()["submission_id"]
+    sub = task+f"/submissions/{sid}"
+    assert b.get(sub).json()["review_status"] == "FAIL"
+    body = {"task_version": 4, "review_round": 1, "reason": "补充", "evidence": "请求与响应"}
+    aid = post(b, sub+"/appeals", body).json()["appeal_id"]
+    reply = post(teacher, sub+f"/appeals/{aid}/decision", {"decision": "ACCEPT", "reason": "重审"})
+    assert reply.status_code == 200
+    latest = b.get(sub).json()
+    assert latest["review_status"] == "FAIL" and latest["review_round"] == 2
+    assert {e["id"] for e in latest["evidence"]} == {f"E{sid}", f"AP{aid}"}
+    assert b.get(task).json()["status"] == "REJECTED"
+    assert b.get(p+f"/artifacts/{sid}").content == raw
+
+
+@pytest.mark.parametrize("fault", ["none", "wrong_section", "late", "revoke", "denied"])
+def test_report_advice_and_private_remediation(team, storage, monkeypatch, engine, fault):
+    """真实数据库与对象存储，供应商仅注入。质量意见不得自动启动辅助或改变任务。"""
+    leader, member, teacher, _, p, _ = team
+    pid = int(p.split("/")[-1])
+    task = p + "/tasks/T4"
+    url = p + "/agent-runs"
+    calls = []
+    raw = docx("环境：虚构设备", "集成版本：v1", "请求与响应：只记录成功",
+               "数据核验：未记录编号", "无关材料不得发送")
+    sid = upload(member, task, raw).json()["submission_id"]
+    path = task + f"/submissions/{sid}"
+    assert teacher.get(path).json()["review_status"] == "INCONCLUSIVE"
+    reject = {"decision": "FAIL", "reason": "补齐数据库核验", "review_round": 1,
+              "evidence_ids": [f"E{sid}"]}
+    body = {"action": "REVIEW_REPORT", "task_id": "T4", "task_version": 3, "submission_id": sid,
+            "review_round": 1, "model": "deepseek-flash"}
+    assert post(member, url, body).status_code == 409
+    cfg = provider.Provider("https://example.invalid", body["model"], "CN", (pid,),
+                            (100000, 100000), "", delivery_enabled=True)
+    monkeypatch.setattr(provider.Provider, "load", lambda: cfg)
+    monkeypatch.setattr(provider.Provider, "allows", lambda self, project: project.id == pid)
+    app = create_app(storage=storage)
+    owner = client(app, "member")
+
+    def policy(value):
+        assert teacher.put(POLICY, json={"mode": value}, headers=match(teacher, POLICY)).status_code == 204
+
+    def send(settings, payload, timeout):
+        data = json.loads(json.loads(payload)["messages"][1]["content"])
+        calls.append(data)
+        if fault == "denied":
+            return provider.Reply(usage=(50, 10), error="PROVIDER_DENIED")
+        if "snippets" in data:
+            if fault == "late":
+                assert post(teacher, path + "/review-decisions", reject).status_code == 200
+            output = {"findings": [{"check_id": r["check_id"], "observation": "UNKNOWN",
+                                    "section": "虚构位置" if fault == "wrong_section" else "数据核验",
+                                    "reason": "缺少编号", "suggestion": "回读数据库"}
+                                   for r in data["checks"]]}
+        else:
+            if fault == "revoke":
+                policy("OFF")
+                policy("FULL")
+            output = {"check_id": "T4-C2", "reference": "私人整改参考",
+                      "explanation": "核对成功响应", "verification": "比对编号"}
+        return provider.Reply(json.dumps(output), (50, 10))
+
+    monkeypatch.setattr(provider, "send", send)
+    policy("OFF")
+    assert post(client(app, "leader"), url, body).status_code == 403
+    assert owner.get(p).json()["delivery_model"] == body["model"]
+    response = post(owner, url, body, "quality")
+    assert response.status_code == 202
+    rid = response.json()["run_id"]
+    summary = owner.get(f"{url}/{rid}").json()
+    assert len(calls) == 1, (summary["status"], summary["error_code"])
+    assert "无关材料" not in str(calls)
+    assert summary["attempts"][0]["state"] == "SETTLED"
+    assert summary["attempts"][0]["role_code"] == "quality_reviewer"
+    row = teacher.get(path).json()
+    assert row["review_status"] == ("FAIL" if fault == "late" else "INCONCLUSIVE")
+    if fault not in ("none", "revoke"):
+        assert summary["status"] == "FAILED" and "advice" not in row["evidence"][0]
+        assert summary["error_code"] == {"wrong_section": "INVALID_REVIEW", "late": "CONTEXT_CHANGED",
+                                         "denied": "PROVIDER_DENIED"}[fault]
+        return
+    assert summary["status"] == "SUCCEEDED"
+    assert post(owner, url, body, "quality").json()["run_id"] == rid
+    assert post(owner, url, body).status_code == 409
+    advice = row["evidence"][0]["advice"]
+    assert advice["run_id"] == rid and [f["position"] for f in advice["findings"]] == [4, 4]
+    assert post(teacher, path + "/review-decisions", reject).status_code == 200
+    help_body = {**body, "action": "ASSIST", "task_version": 4, "level": "FULL", "check_id": "T4-C2"}
+    for mode in ("OFF", "SCAFFOLD_ONLY"):
+        policy(mode)
+        assert post(owner, url, help_body).status_code == 403
+    policy("FULL")
+    assert post(owner, url, {**help_body, "check_id": "T3-C1"}).status_code == 422
+    assert len(calls) == 1
+    receipt = post(owner, url, help_body, "help").json()
+    aid = receipt["run_id"]
+    endpoint = f"{url}/{aid}"
+    assert len(calls) == 2 and "T4-C1" not in str(calls[1]) and "snippets" not in calls[1]
+    assert leader.get(endpoint).status_code == teacher.get(endpoint).status_code == 404
+    if fault == "revoke":
+        assert owner.get(endpoint).status_code == 403
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT status FROM agent_runs WHERE id=:r"), {"r": aid}) == "FAILED"
+            assert conn.scalar(text("SELECT state FROM model_attempts WHERE run_id=:r"), {"r": aid}) == "SETTLED"
+        assert "ASSIST_DELIVERED" not in owner.get(p + "/timeline").text
+        return
+    assert post(owner, url, help_body, "help").json()["run_id"] == aid and len(calls) == 2
+    assert owner.get(endpoint + "/events").status_code == 200
+    assert "ASSIST_DELIVERED" not in owner.get(p + "/timeline").text
+    assert owner.get(endpoint).json()["result"]["reference"] == "私人整改参考"
+    assert owner.get(endpoint).status_code == 200
+    timeline = teacher.get(p + "/timeline").json()
+    assert sum(e["action"] == "ASSIST_DELIVERED" for e in timeline) == 1
+    assert "私人整改参考" not in str(timeline)
+    docs = teacher.get(p + "/documents").json()
+    assert any(d["run_id"] == rid and d["kind"] == "REVIEW" for d in docs)
+    assert all("私人整改参考" not in teacher.get(p + f"/documents/{d['id']}").json()["markdown"] for d in docs)
+    assert upload(owner, task, docx("环境", "集成版本", "请求与响应", "数据核验：编号相同"), 4).status_code == 201
+    assert owner.get(endpoint).status_code == 403 and len(calls) == 2
+    assert teacher.get(f"{p}/artifacts/{sid}").content == raw
+
+
+
+def test_private_help_expired_authorization(team, engine):
+    """用授权代次模拟账号重新启用，旧个人结果不能通过回执、读取或 SSE 再交付。"""
+    _, member, teacher, _, path, _ = team
+    assert teacher.put(POLICY, json={"mode": "FULL"}, headers=match(teacher, POLICY)).status_code == 204
+    url = path+"/agent-runs"
+    body = {"action": "ASSIST", "level": "FULL", "task_version": 2, "task_id": "T4"}
+    rid = post(member, url, body, "private").json()["run_id"]
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE users SET auth_version=auth_version+2 WHERE id=2"))
+    assert member.get(f"{url}/{rid}").status_code == 403
+    assert member.get(f"{url}/{rid}/events").status_code == 403
+    assert post(member, url, body, "private").status_code == 403
+    assert post(member, url, body, "new").status_code == 202

@@ -7,8 +7,15 @@ import { t } from "./ui"
 
 const props=defineProps<{project:api.OverviewData,data:api.Planning,csrf:string}>()
 const emit=defineEmits<{refresh:[],expired:[]}>()
-const run=props.data.run
-const plan=ref<api.Plan|undefined>(run?JSON.parse(JSON.stringify(run.result.draft)):props.data.published)
+const current=props.data.run
+const run=current?.status==="SUCCEEDED" || current?.status==="NEEDS_HUMAN"?current:null
+const real=current?current.mode==="REAL":!!props.data.model
+const running=current?.status==="QUEUED" || current?.status==="RUNNING"
+if(running){
+  const timer=setInterval(()=>emit("refresh"),3000)
+  onBeforeUnmount(()=>clearInterval(timer))
+}
+const plan=ref<api.Plan|undefined>(run?.result.draft?JSON.parse(JSON.stringify(run.result.draft)):props.data.published)
 const mode=ref<"view"|"edit"|"accept"|"reject">("view")
 const editing=computed(()=>mode.value==="edit")
 const selected=ref(0), busy=ref(false), feedback=ref(""),error=ref("")
@@ -63,7 +70,13 @@ async function submit(){
       if(receipt.gate_id!==run.gate_id || receipt.draft_version!==run.input_revision || receipt.decision!==decision)
         throw Error("INVALID_RESPONSE")
     }else{
-      const body={action:"GENERATE_PLAN",...(run?{context_run_id:run.run_id,draft:plan.value}:{})}
+      const body={action:"GENERATE_PLAN",...(real?{model:props.data.model}:{}),...(current?{context_run_id:current.run_id,draft:plan.value}:{})}
+      if(real && !props.data.model){
+        error.value=t("规划模型授权已失效。","Model authorization expired.")
+        return
+      }
+      if(real && !confirm(t("将向 DeepSeek 发送虚构项目的正式需求、成员编号、技能和工时、规划及反馈，可能产生费用。确认继续？",
+        "Send the fictional specification, member IDs, skills, capacity, plan and feedback to DeepSeek? Charges may apply.")))return
       await api.request(path+"/agent-runs",api.receipt,command(body,props.csrf))
     }
     if(active())emit("refresh")
@@ -84,11 +97,13 @@ async function submit(){
   <section class="card planning">
     <div class="row">
       <h2><List/>{{data.published?t("已派发任务","Dispatched tasks"):t("架构与任务规划","Architecture and tasks")}}</h2>
-      <span class="tag">{{t("本地规则","Local rules")}} · SRS v{{project.requirement_version}}</span>
+      <span class="tag">{{real?"DeepSeek":t("本地规则","Local rules")}} · SRS v{{project.requirement_version}}</span>
       <b v-if="data.pending_version">{{t("待组长确认","Awaiting approval")}} · v{{data.pending_version}}</b>
       <b v-if="plan">WBS v{{run?.input_revision??data.version}}</b>
     </div>
-    <div v-if="!plan && !data.pending_version" class="row">
+    <p v-if="running" role="status">{{t("规划与反查进行中，结果将自动更新。","Planning and review in progress.")}}</p>
+    <p v-if="current?.status==='FAILED'" role="alert">{{t("规划未完成。请核对用量后决定是否重新调用。","Planning failed. Check usage before retrying.")}}</p>
+    <div v-if="!running && !plan && !data.pending_version" class="row">
       <p>{{t("依据已锁定的需求生成接口、工作分解和验收映射。确认前不会派发。","Draft interfaces and tasks from the locked specification. Dispatch requires approval.")}}</p>
       <ElButton type="primary" :loading="busy" @click="submit">{{t("生成规划","Generate plan")}}<ArrowRight/></ElButton>
     </div>
@@ -108,11 +123,14 @@ async function submit(){
       <div v-if="run" class="trace">
         <strong>{{t("需求反查","Coverage review")}}</strong>
         <div v-for="r in run.result.review.rounds" :key="r.round">
-          {{t("第","Round ")}}{{r.round}}{{t(" 轮","")}} · {{r.verdict}} ·
+          {{t("映射检查 · 第","Coverage · Round ")}}{{r.round}}{{t(" 轮","")}} · {{r.verdict}} ·
           <span v-for="b in r.batches" :key="b.batch">
             {{t("批次","Batch")}} {{b.batch}} ({{b.checked_ids.length-b.missing.length}}/{{b.checked_ids.length}})
             <b v-if="b.missing.length" class="warn">{{t("遗漏","Missing")}} {{b.missing.join(", ")}}</b>
           </span>
+        </div>
+        <div v-for="(opinions,i) in run.result.review.opinions" :key="'review'+i">
+          <p v-for="(op,j) in opinions" :key="j">{{t("需求复核","Analyst review")}} {{i+1}} · {{op.checked_ids.join(", ")}} · {{op.verdict}} · {{op.summary}}</p>
         </div>
         <div v-if="run.feedback" class="warn">{{t("驳回理由","Rejected")}} · {{run.feedback}}</div>
         <div v-for="(issue,i) in run.result.errors" :key="i" class="warn">{{explain(issue)}}</div>

@@ -48,7 +48,9 @@ def create_router(engine: Engine, access: Access | None) -> APIRouter:
         with transaction(engine, request) as (conn, user):
             project(conn, user, pid)
             rows = conn.execute(text("""
-                SELECT * FROM tasks WHERE project_id=:p ORDER BY LENGTH(task_id),task_id
+                SELECT * FROM tasks WHERE project_id=:p
+            AND plan_version=(SELECT MAX(version) FROM plan_versions WHERE project_id=:p)
+            ORDER BY LENGTH(task_id),task_id
             """), {"p": pid}).mappings().all()
             return [tasks.view(conn, row) for row in rows]
 

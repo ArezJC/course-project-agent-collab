@@ -12,13 +12,38 @@ const owner=computed(()=>props.task.assignee_id===props.uid && ["IN_PROGRESS","R
 const enabled=computed(()=>props.project.actions.includes("VIEW_DELIVERY"))
 const busy=ref(false),error=ref(""),reason=ref(""),branch=ref("")
 const file=ref<File>(),history=ref<api.History>()
-const {hint,assist,clearHint}=useAssistance(props)
+const {hint,assist,remediate,clearHint}=useAssistance(props)
 const heads=ref<Record<string,string>>({}),binding=ref(0),repository=ref("")
 const current=computed(()=>history.value?.rounds[0])
 const pending=computed(()=>["QUEUED","RUNNING"].includes(history.value?.job?.status??"") ||
   (current.value?.review_status==="QUEUED" && !current.value.withdrawn))
 let command=api.formCommand(),timer:number|undefined,revision=0
+const appealReason=ref(""),supplement=ref(""),reply=ref("")
+async function appeal(row:api.ReviewRound,decision?:"ACCEPT"|"REJECT"){
+  const url=path+"/submissions/"+row.submission_id+"/appeals"
+  const body=decision?{decision,reason:reply.value}:{task_version:props.task.task_version,
+    review_round:row.review_round,reason:appealReason.value,evidence:supplement.value}
+  await api.request(url+(decision?"/"+row.appeal!.appeal_id+"/decision":""),api.appealReceipt,command(body,props.csrf))
+  appealReason.value=supplement.value=reply.value=""
+  await load(true)
+}
+const modelPending=ref(false)
+async function withModel(action:()=>Promise<void>){
+  modelPending.value=true
+  try{await action()}finally{modelPending.value=false}
+}
+async function reviewReport(row:api.ReviewRound){
+  const stamp=revision
+  const path=base+"/agent-runs"
+  const body={action:"REVIEW_REPORT",model:props.project.delivery_model,task_id:props.task.task_id,
+    task_version:props.task.task_version,submission_id:row.submission_id,review_round:row.review_round}
+  const run=await api.request(path,api.receipt,command(body,props.csrf))
+  if(await api.awaitDelivery(path,run,"REVIEW_REPORT",()=>stamp===revision))await load()
+}
 const messages:Record<string,[string,string]>={
+  INVALID_REVIEW:["审查引用不完整，请人工核对原件。","Invalid review references. Check the original."],
+  REVIEW_CHANGED:["当前轮次已有审查或状态已变，请刷新。","Review changed or already requested. Refresh."],
+  PROVIDER_DENIED:["模型服务拒绝了请求，请人工核对。","Provider declined the request."],
   INVALID_REPORT:["请选择有效的 DOCX 或 PDF（最大 10 MiB）。","Choose a valid DOCX or PDF up to 10 MiB."],
   BINDING_CHANGED:["请组长核对仓库绑定。","Check repository binding."],
   HEAD_MOVED:["分支已变化，请重新选版。","Branch moved. Select a revision again."],
@@ -51,6 +76,7 @@ async function load(changed=false){
   else if(changed) emit("refresh")
 }
 watch(()=>props.task,()=>{
+  appealReason.value=supplement.value=reply.value=""
   reason.value=branch.value=""
   heads.value={}
   if(enabled.value) perform(()=>load())
@@ -111,7 +137,13 @@ function verdict(row:api.ReviewRound){
       <button v-if="project.assistance_policy==='FULL'" @click="perform(()=>assist('FULL'))">{{t("任务参考","Reference")}}</button>
       <small>{{t("本地样例 · 仅本人可见","Local sample · Private")}}</small>
     </div>
-    <aside v-if="hint"><pre>{{hint.reference}}</pre>{{hint.explanation}} {{hint.verification}}</aside>
+    <p v-if="modelPending" role="status">{{t("正在等待 DeepSeek 返回建议…","Waiting for DeepSeek…")}}</p>
+    <aside v-if="hint" role="status">
+      <strong>{{hint.check_id?"DeepSeek · "+hint.check_id:t("本地样例","Local sample")}} · {{t("仅本人可见","Private")}}</strong>
+      <pre>{{hint.reference}}</pre>
+      <p>{{hint.explanation}}</p>
+      <p>{{t("复查方法","Verification")}} · {{hint.verification}}</p>
+    </aside>
     <template v-if="enabled">
       <form v-if="owner && !task.submit_blocked && !pending" @submit.prevent="perform(submit)">
         <template v-if="task.task_type==='SOURCE'">
@@ -153,8 +185,49 @@ function verdict(row:api.ReviewRound){
           {{e.id}} · {{e.path}} {{e.lines?.join("–")}}
           <span v-for="(n,k) in e.locations" :key="k">{{k}} · {{e.unit==="page"?t("页","Page"):t("段","Paragraph")}} {{n}}　</span>
         </div>
+        <div v-if="i===0 && project.delivery_model && row.actor_id===uid && task.assignee_id===uid &&
+          task.task_type==='REPORT' && task.status==='PENDING_REVIEW' && row.review_status==='INCONCLUSIVE' &&
+          !row.withdrawn && row.evidence.length===1 && row.evidence[0]?.locations &&
+          !row.evidence[0].uncertain && !row.evidence[0].advice">
+          <small>{{t("仅限虚构预约报告。发送检查项及约定章节标题行，每行最多 240 字。由教师裁决。",
+            "Fictional report only. Sends checks and section heading lines, up to 240 characters each. Teacher decides.")}}</small>
+          <button @click="perform(()=>withModel(()=>reviewReport(row)))">{{t("请求 DeepSeek 审查","Request DeepSeek review")}}</button>
+        </div>
+        <aside v-if="row.evidence[0]?.advice">
+          <strong>{{t("质量审查建议","Review advice")}} · DeepSeek #{{row.evidence[0].advice.run_id}}</strong>
+          <div v-for="f in row.evidence[0].advice.findings" :key="f.check_id">
+            <p>{{f.check_id}} · {{f.observation==="SUPPORT"?t("有支持","Support"):
+              f.observation==="CONTRADICT"?t("存在反证","Contradiction"):t("证据不足","Unknown")}}
+              · {{f.section}} · {{row.format==="pdf"?t("页","Page"):t("段","Paragraph")}} {{f.position}}</p>
+            <p>{{f.reason}}</p><p>{{f.suggestion}}</p>
+            <button v-if="i===0 && owner && project.delivery_model && project.assistance_policy==='FULL' &&
+              row.actor_id===uid && !row.withdrawn && task.status==='REJECTED' && row.review_status==='FAIL'"
+              @click="perform(()=>withModel(()=>remediate(row,f.check_id)))">
+              {{t("仅用此项向 DeepSeek 求助","Ask DeepSeek about this check only")}}
+            </button>
+          </div>
+        </aside>
         <p><a :href="base+'/artifacts/'+row.submission_id" download>{{t("下载原件","Download original")}} · {{row.format.toUpperCase()}}</a>
           <small> SHA-256 {{row.sha256}}</small></p>
+        <aside v-if="row.appeal">
+          <strong>{{t("申诉","Appeal")}} #{{row.appeal.appeal_id}} · {{row.appeal.status}}</strong>
+          <p>{{row.appeal.reason}}</p>
+          <a :href="path+'/submissions/'+row.submission_id+'/appeals/'+row.appeal.appeal_id+'/evidence'" download>
+            {{t("下载补证","Download supplement")}}</a>
+          <p v-if="row.appeal.reply">{{t("教师答复","Reply")}} · {{row.appeal.reply}}</p>
+          <div v-if="i===0 && row.appeal.status==='PENDING' && project.project_role==='TEACHER'" class="bar">
+            <input v-model.trim="reply" maxlength="300" :placeholder="t('受理或拒绝的理由','Decision reason')">
+            <button :disabled="!reply" @click="perform(()=>appeal(row,'ACCEPT'))">{{t("受理并重审原件","Reopen review")}}</button>
+            <button :disabled="!reply" @click="perform(()=>appeal(row,'REJECT'))">{{t("拒绝受理","Decline")}}</button>
+          </div>
+        </aside>
+        <form v-else-if="i===0 && owner && row.actor_id===uid && row.review_status==='FAIL' && !row.withdrawn"
+          @submit.prevent="perform(()=>appeal(row))">
+          <input required v-model.trim="appealReason" maxlength="300" :placeholder="t('申诉理由','Appeal reason')">
+          <textarea required v-model.trim="supplement" maxlength="8000" :placeholder="t('补证记录与复现步骤','Additional evidence and steps')"/>
+          <button>{{t("提交申诉","Appeal")}}</button>
+          <small>{{t("重提将使未受理申诉失效。","Resubmitting supersedes pending appeals.")}}</small>
+        </form>
         <div class="bar" v-if="i===0 && !row.withdrawn && row.review_status==='INCONCLUSIVE' &&
           project.project_role==='TEACHER' && task.status==='PENDING_REVIEW'">
           <input v-model.trim="reason" :aria-label="t('复核理由','Reason')" required maxlength="500" :placeholder="t('依据上述证据填写复核理由','Decision based on the evidence above')">

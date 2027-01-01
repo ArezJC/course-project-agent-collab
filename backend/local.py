@@ -17,9 +17,10 @@ from app.core import local_env
 from app.db.engine import database
 from app.db.seed import seed
 from app.db.local_storage import temporary_storage
-from app.integrations.github import GitHub
+from app.integrations.github import GitHub, RemoteError
 from app.main import create_app
 from app.modules.snapshots.bindings import Access
+from app.modules.snapshots.fixture import configure
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT.parent / "frontend" / "dist"
@@ -94,14 +95,25 @@ def main():
     parser.add_argument("--port", type=int, default=8010)
     parser.add_argument("--web-port", type=int, default=5173)
     parser.add_argument("--delivery", action="store_true", help="启用临时 RustFS 交付演示")
-    parser.add_argument("--github-fixture", metavar="OWNER/REPO",
+    fixtures = parser.add_mutually_exclusive_group()
+    fixtures.add_argument("--platform-fixture", type=Path, metavar="FILE",
+                          help="获准的 GitHub 或 Gitee 专用私有配置文件")
+    fixtures.add_argument("--github-fixture", metavar="OWNER/REPO",
                         help="仅授权演示项目 1 的组长读取指定 GitHub 测试仓库")
     args = parser.parse_args()
     source = None
-    if args.github_fixture:
+    hook = None
+    if args.github_fixture or args.platform_fixture:
         if args.action not in ("api", "demo") or args.deepseek:
             parser.error("仓库验证仅用于独立的本地演示")
-        source = GitHub(args.github_fixture, Path(os.environ.get("CPAC_DEPLOY_IDENTITY", "")))
+        identity = Path(os.environ.get("CPAC_DEPLOY_IDENTITY", ""))
+        try:
+            if args.platform_fixture:
+                source, hook = configure(args.platform_fixture, identity)
+            else:
+                source = GitHub(args.github_fixture, identity)
+        except (RemoteError, ValueError, OSError):
+            parser.error("请核对专用平台授权、身份文件和回调配置")
     if args.deepseek and args.action not in ("demo", "api"):
         parser.error("--deepseek 仅用于 demo 或 api")
     try:
@@ -137,7 +149,7 @@ def main():
         else:
             os.environ.update(model)
             try:
-                access = (Access(1, 1, source, stack.enter_context(temporary_storage(docker)))
+                access = (Access(1, 1, source, stack.enter_context(temporary_storage(docker)), hook)
                           if source else None)
                 if args.delivery and not access:
                     app = create_app(storage=stack.enter_context(temporary_storage(docker)))

@@ -23,15 +23,30 @@ class Provider:
     timeout: int = 40
     max_calls: int = 4
     deadline: int = 180
+    review_batch_size: int = 4
+    review_parallelism: int = 1
+    retry_unsent: bool = False
+    planning_enabled: bool = False
+    delivery_enabled: bool = False
+    supervision_enabled: bool = False
     # 按高峰、输入缓存未命中保守估算，单位为元/百万 tokens。
     price_version: str = "deepseek-flash-20261227-peak"
     input_price: int = 2
     output_price: int = 8
 
     @property
+    def requirements_enabled(self) -> bool:
+        """需求仅在需求专属、双向复核或显式五角色回放中可用。"""
+        return self.planning_enabled or not (self.delivery_enabled or self.supervision_enabled)
+
+    @property
     def version(self) -> str:
         settings = {k: v for k, v in vars(self).items() if k != "secret"}
-        return hashlib.sha256(json.dumps(["srs-v1", settings], sort_keys=True).encode()).hexdigest()
+        if not self.supervision_enabled:
+            settings.pop("supervision_enabled")
+        if not self.delivery_enabled:
+            settings.pop("delivery_enabled")  # 保留现有需求、规划作业的配置摘要。
+        return hashlib.sha256(json.dumps(["srs-graph-v1", settings], sort_keys=True).encode()).hexdigest()
 
     @classmethod
     def load(cls) -> "Provider | None":
@@ -40,7 +55,13 @@ class Provider:
         if os.getenv("CPAC_MODEL_MODE") != "REAL":
             raise ValueError("CPAC_MODEL_MODE 仅允许 SAMPLE 或 REAL")
         secret = os.getenv("DEEPSEEK_API_KEY", "").strip()
-        if (os.getenv("CPAC_MODEL_SCOPE") != "FICTIONAL_SRS"
+        scope = os.getenv("CPAC_MODEL_SCOPE")
+        replay = scope == "FICTIONAL_REPLAY"
+        workers = os.getenv("CPAC_REPLAY_WORKERS") if replay else None
+        if workers is not None and workers not in ("1", "2"):
+            raise ValueError("回放复核只允许串行或两路并行")
+        if (not replay and scope not in ("FICTIONAL_SRS", "FICTIONAL_SRS_PLAN", "FICTIONAL_DELIVERY",
+                                         "FICTIONAL_SUPERVISION")
                 or not secret or any(ord(c) < 33 or ord(c) > 126 for c in secret)):
             raise ValueError("请确认虚构案例授权和 DeepSeek 服务端凭据")
         try:
@@ -51,7 +72,11 @@ class Provider:
         if not all(0 <= n <= 100000 for n in limits):
             raise ValueError("本地联调额度范围为 0 到 100000 tokens")
         return cls("https://api.deepseek.com/chat/completions", "deepseek-flash",
-                   "CN", (1,), limits, secret)
+                   "CN", (1,), limits, secret,
+                   review_batch_size=2 if workers else 4, review_parallelism=int(workers or 1),
+                   planning_enabled=replay or scope == "FICTIONAL_SRS_PLAN",
+                   delivery_enabled=replay or scope == "FICTIONAL_DELIVERY",
+                   supervision_enabled=replay or scope == "FICTIONAL_SUPERVISION")
 
     def allows(self, project) -> bool:
         return (project.id in self.projects and project.title == "实验室设备预约系统"

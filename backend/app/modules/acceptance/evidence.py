@@ -7,9 +7,12 @@ from sqlalchemy import Connection, RowMapping, text
 from app.integrations.rustfs import Storage
 from app.modules.delivery import review
 from app.modules.planning.repository import source
+from app.modules.projects.repository import origin
 
 
 def freeze(conn: Connection, pid: int) -> tuple[dict, list[RowMapping]]:
+    if conn.scalar(text("SELECT id FROM requirement_changes WHERE active_slot=:p"), {"p": pid}):
+        raise HTTPException(409, "CHANGE_PENDING")
     srs = source(conn, pid)
     args = {"p": pid, "v": srs["version"]}
     approved = conn.execute(text("""
@@ -23,7 +26,9 @@ def freeze(conn: Connection, pid: int) -> tuple[dict, list[RowMapping]]:
     planned = {t["id"]: t for t in json.loads(approved.draft)["tasks"]}
     tasks = conn.execute(text("""
         SELECT task_id,task_version,assignee_id,task_type,delivery,status,plan_version
-        FROM tasks WHERE project_id=:p ORDER BY task_id
+        FROM tasks WHERE project_id=:p
+            AND plan_version=(SELECT MAX(version) FROM plan_versions WHERE project_id=:p)
+            ORDER BY task_id
     """), args).mappings().all()
     if (not tasks or set(planned) != {t.task_id for t in tasks}
             or any(t.status != "DONE" or t.plan_version != plan
@@ -34,7 +39,7 @@ def freeze(conn: Connection, pid: int) -> tuple[dict, list[RowMapping]]:
     for task in tasks:
         row = review.find(conn, pid, task.task_id)
         if (not row or row.withdrawn or row.verdict != "PASS" or not row.teacher_id
-                or row.actor_id != task.assignee_id or row.task_version + 1 != task.task_version
+                or row.actor_id != task.assignee_id or row.active_version + 1 != task.task_version
                 or (task.task_type == "SOURCE") != (row.format == "zip") or not json.loads(row.evidence)):
             raise HTTPException(409, "EVIDENCE_MISMATCH")
         files.append(row)
@@ -60,7 +65,9 @@ def freeze(conn: Connection, pid: int) -> tuple[dict, list[RowMapping]]:
         SELECT task_id,predecessor,kind,contract_ref FROM task_dependencies
         WHERE project_id=:p ORDER BY task_id,predecessor
     """), args).mappings()
-    return {"requirement_version": srs["version"], "plan_version": plan, "tasks": versions,
+    course = origin(conn, pid)
+    return {**({"origin": course} if course else {}), "requirement_version": srs["version"],
+            "plan_version": plan, "tasks": versions,
             "items": list(items.values()), "dependencies": [dict(e) for e in edges]}, files
 
 

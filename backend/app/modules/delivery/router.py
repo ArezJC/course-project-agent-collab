@@ -136,7 +136,7 @@ def create_router(engine: Engine, storage: Storage, access: Access | None) -> AP
     def history(request: Request, pid: int, tid: str):
         with transaction(engine, request) as (conn, user):
             project(conn, user, pid)
-            tasks.load(conn, pid, tid)
+            tasks.load(conn, pid, tid, historical=True)
             args = {"p": pid, "t": tid}
             rows = conn.execute(text(review.SELECT + " ORDER BY s.id DESC,r.round_no DESC"), args)
             job = conn.execute(text("""
@@ -149,7 +149,7 @@ def create_router(engine: Engine, storage: Storage, access: Access | None) -> AP
     def submission(request: Request, pid: int, tid: str, sid: int):
         with transaction(engine, request) as (conn, user):
             project(conn, user, pid)
-            tasks.load(conn, pid, tid)
+            tasks.load(conn, pid, tid, historical=True)
             row = review.find(conn, pid, tid, sid)
             if not row:
                 raise HTTPException(404, "NOT_FOUND")

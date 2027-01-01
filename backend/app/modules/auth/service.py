@@ -52,9 +52,9 @@ def start_session(conn: Connection, request: Request, response: Response, user, 
 def identity(conn: Connection, request: Request, *, write: bool = False) -> RowMapping:
     token = token_of(request)
     sql = """
-        SELECT u.id,u.username,u.display_name,u.role FROM browser_sessions s
+        SELECT u.id,u.username,u.display_name,u.role,u.auth_version,u.can_create_course FROM browser_sessions s
         JOIN users u ON u.id=s.user_id WHERE s.token_hash=:token AND s.expires_at>:now
-        AND u.active=1 AND u.demo=:demo
+        AND u.active=1 AND u.credential_ready=1 AND u.demo=:demo
     """
     user = conn.execute(text(sql + (" FOR UPDATE" if write else "")), {
         "token": fingerprint(token), "now": now(), "demo": request.app.state.settings.demo
@@ -74,7 +74,7 @@ def login(engine: Engine, body: Login, request: Request, response: Response, dem
         user = account(conn, body.username, demo)
     verify_password(user, body.password)
     with engine.begin() as conn:
-        current = account(conn, body.username, demo)
+        current = account(conn, body.username, demo, lock=True)
         if not current or current != user:
             raise HTTPException(401, "INVALID_LOGIN")
         return start_session(conn, request, response, current, demo)
@@ -92,7 +92,7 @@ def transaction(
 def demo_login(engine: Engine, username: str, request: Request, response: Response) -> dict:
     """仅由演示模式注册的入口调用。"""
     with engine.begin() as conn:
-        user = account(conn, username, True)
+        user = account(conn, username, True, lock=True)
         if not user:
             raise HTTPException(404, "NOT_FOUND")
         return start_session(conn, request, response, user, True)

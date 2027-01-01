@@ -24,7 +24,7 @@ export function useAssistance(props:Context){
     command=api.formCommand()
   }
   watch(()=>[props.uid,props.csrf,props.project.id,props.project.stage,props.project.stage_version,
-    props.project.project_role,props.project.assistance_policy,
+    props.project.project_role,props.project.assistance_policy,props.project.delivery_model,
     props.project.members.find(m=>m.id===props.uid)?.resource_etag,
     props.task,props.task.task_id,props.task.task_version,props.task.status,props.task.assignee_id],
   clearHint,{flush:"sync"})
@@ -44,5 +44,23 @@ export function useAssistance(props:Context){
     result.value={level,content:data.result}
     command=api.formCommand()
   }
-  return {hint,assist,clearHint}
+  async function remediate(row:api.ReviewRound,check_id:string){
+    const {project,task}=props
+    if(!allowed("FULL") || !project.delivery_model || row.actor_id!==props.uid ||
+      task.status!=="REJECTED" || row.review_status!=="FAIL" || row.withdrawn ||
+      !row.evidence[0]?.advice?.findings.some(f=>f.check_id===check_id))return
+    const stamp=++epoch
+    result.value=undefined
+    const valid=()=>stamp===epoch && allowed("FULL")
+    const path="/api/projects/"+project.id+"/agent-runs"
+    const body={action:"ASSIST",level:"FULL",model:project.delivery_model,task_id:task.task_id,
+      task_version:task.task_version,submission_id:row.submission_id,review_round:row.review_round,check_id}
+    const run=await api.request(path,api.receipt,command(body,props.csrf))
+    const data=await api.awaitDelivery(path,run,"ASSIST",valid)
+    if(!valid() || !data)return
+    if(!api.assistance(data) || data.result.check_id!==check_id)throw new api.ApiError(502,"INVALID_RESPONSE")
+    result.value={level:"FULL",content:data.result}
+    command=api.formCommand()
+  }
+  return {hint,assist,remediate,clearHint}
 }

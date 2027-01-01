@@ -8,6 +8,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
+from typing import ClassVar
 
 SHA = re.compile("[a-f0-9]{40}")
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
@@ -58,12 +59,13 @@ def run(args: list[str], cwd: Path, ssh: list[str], deadline: float,
 class GitHub:
     """授权范围由演示启动器指定。只读探测不发送更新指令或对象。"""
 
+    platform: ClassVar[str] = "GITHUB"
     repository: str
     identity: Path
 
     def __post_init__(self) -> None:
         if not REPO.fullmatch(self.repository) or self.repository.endswith((".git", ".")):
-            raise ValueError("请使用 GitHub owner/repo")
+            raise ValueError("请使用 owner/repo")
         if (not self.identity.is_absolute() or not self.identity.is_file()
                 or self.identity.is_symlink() or self.identity.stat().st_nlink != 1
                 or self.identity.stat().st_uid != os.getuid()
@@ -91,7 +93,10 @@ class GitHub:
                          cwd, self.ssh, end, expect=1)
             if b"The key you are authenticating with has been marked as read only." not in denial:
                 raise RemoteError
-            data = run(["git", "ls-remote", "--symref", self.url, "HEAD", "refs/heads/*"],
+            return self._refs(cwd, end)
+
+    def _refs(self, cwd: Path, end: float) -> tuple[str, dict[str, str]]:
+        data = run(["git", "ls-remote", "--symref", self.url, "HEAD", "refs/heads/*"],
                        cwd, self.ssh, end)
         default, heads = "", {}
         for line in data.decode(errors="replace").splitlines():

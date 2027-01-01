@@ -42,20 +42,21 @@ class Content(StrictModel):
 
 
 class Finding(StrictModel):
-    item_id: srs.ItemId
+    item_id: srs.ItemId | srs.CourseId
     issue: Short
     suggestion: Short
 
 
 class Review(StrictModel):
-    checked_ids: list[srs.ItemId]
+    checked_ids: list[srs.ItemId | srs.CourseId]
     verdict: Literal["AGREE", "REVISE", "ESCALATE"]
     summary: Short
     findings: list[Finding] = Field(max_length=8)
 
     def record(self, draft, version, number) -> dict:
         check = planner_check(draft, version, number)
-        if (self.checked_ids != list(srs.SCHEMA) or check["checked_ids"] != self.checked_ids
+        if (self.checked_ids[:4] != list(srs.SCHEMA) or check["checked_ids"] != self.checked_ids
+                or any(item.item_id not in self.checked_ids for item in self.findings)
                 or (self.verdict == "AGREE" and self.findings)
                 or (self.verdict == "REVISE" and not self.findings)):
             raise ModelStop("INVALID_REVIEW")
@@ -78,30 +79,9 @@ def validate(draft, version, evidence) -> None:
 
 def material(project, answers, context) -> dict:
     source = {"requirement": project.initial_requirement, "answers": answers}
+    if "course" in context:
+        source["course"] = context["course"]
     feedback = context.get("feedback")
     if feedback:
         source["feedback"] = feedback
     return source
-
-
-def generate(call, project, answers, context) -> tuple[dict, dict]:
-    source = material(project, answers, context)
-    version = context["version"]
-    feedback = context.get("feedback")
-    if "draft" in context:
-        draft = srs.Draft.model_validate(context["draft"])
-    else:
-        draft = call("req_analyst", WRITE, {**source, **context.get("reconsider", {})}, Content).draft(project)
-    evidence = {"mode": "REAL", "author": "req_analyst", "before": draft.model_dump(),
-                "rounds": [], "feedback": feedback}
-    for number in (1, 2):
-        data = {**source, "draft": draft.model_dump()}
-        review = call("arch_planner", CHECK, data, Review)
-        evidence["rounds"].append(review.record(draft, version, number))
-        if review.verdict == "AGREE":
-            validate(draft, version, evidence)
-            return draft.model_dump(), evidence
-        if number == 2 or review.verdict == "ESCALATE":
-            # 只交回已经通过结构校验的候选与复核记录，不授予确认权。
-            return draft.model_dump(), evidence
-        draft = call("req_analyst", WRITE, {**data, "review": review.model_dump()}, Content).draft(project)

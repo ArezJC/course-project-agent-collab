@@ -5,12 +5,12 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.agents import runtime as model_runs
-from app.agents.versions import freeze
+from app.agents.versions import freeze, pin
 from app.common.clock import now
 from app.common.idempotency import command_hash
 from app.integrations.llm import provider
 from app.modules.gates import service as gates
-from app.modules.projects.repository import leader_project
+from app.modules.projects.repository import leader_project, origin
 from app.modules.requirements import repository
 from app.modules.requirements.schemas import Decision, GenerateSRS, Revision
 
@@ -24,7 +24,7 @@ def read_run(conn, user, pid, run_id) -> dict:
     return {**run, **info, "result": json.loads(run.result), "gate": gates.for_run(conn, pid, run_id)}
 
 
-def question_result(project, previous, answer, real) -> dict:
+def question_result(project, previous, answer, real, baseline) -> dict:
     if previous:
         result = json.loads(previous.result)
         question = result["missing_questions"].pop(0)
@@ -44,6 +44,9 @@ def question_result(project, previous, answer, real) -> dict:
     else:
         questions.append("两人同时修改同一条记录时，系统应保留哪次操作？如何告知另一人？")
     questions.append("请给出一个可验收的例子，说明用户执行什么操作，应看到什么结果。")
+    if baseline:
+        ids = "、".join(i["id"] for i in baseline["criteria"])
+        questions[-1] = f"请对照课程标准 {ids}，说明如何在 {baseline['deadline']} 前逐项验证并留存证据。"
     return {"missing_questions": questions, "answers": []}
 
 
@@ -89,7 +92,7 @@ def submit(
     real = body.model is not None
     mode = "REAL" if real else "SAMPLE"
     if (previous and previous.mode != mode) or (real and (
-            not cfg or not cfg.allows(project) or cfg.model != body.model)):
+            not cfg or not cfg.requirements_enabled or not cfg.allows(project) or cfg.model != body.model)):
         raise HTTPException(409, "MODEL_SCOPE")
     if real:
         if editing:
@@ -113,7 +116,7 @@ def submit(
         if (previous.run_id if previous else None) != body.context_run_id:
             raise HTTPException(409, "RUN_CONFLICT")
         if not previous or previous.status == "NEEDS_HUMAN":
-            result = question_result(project, previous, answer, real)
+            result = question_result(project, previous, answer, real, origin(conn, pid))
         elif real and previous.status == "FAILED" and answer == "重新尝试":
             retry = True
             result = json.loads(previous.result)
@@ -139,6 +142,7 @@ def submit(
         VALUES (:pid,:uid,'req_analyst',:action,:mode,:status,:revision,:parent,
                 :answer,:result,:key,:digest,:now,:roles)
     """), {**params, "roles": freeze("req_analyst", "arch_planner")}).lastrowid
+    pin(conn, rid, previous.run_id if retry else None)
     if real:
         model_runs.enqueue(conn, cfg, project, rid, previous, prior, changes, result)
     elif status == "SUCCEEDED":

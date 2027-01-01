@@ -24,7 +24,7 @@ services:
     tmpfs: ["/logs:rw,uid=10001,gid=10001,size=64m"]
     networks: [private]
   api:
-    image: cpac-demo-api:0010
+    image: cpac-demo-api:0013-admin
     pull_policy: never
     depends_on:
       db: {condition: service_healthy}

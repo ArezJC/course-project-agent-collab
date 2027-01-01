@@ -1,17 +1,27 @@
 """Git 为不联网的本地对象，数据库和私有存储是真实临时实例。"""
+import base64
 import hashlib
 import io
+import hmac
+import json
+import secrets
+from dataclasses import replace
+from datetime import UTC, datetime
+from time import time
+from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
 from sqlalchemy import text
 
 from app.db.local_storage import temporary_storage
+from app.integrations import platform_api
 from app.integrations.github import RemoteError
 from app.integrations.rustfs import StorageError
 from app.main import create_app
 from app.modules.snapshots import jobs
 from app.modules.snapshots.bindings import Access
+from app.modules.snapshots.hooks import Hook
 from local import docker
 from tests.git_fixture import tree
 from tests.helpers import client, sample_project
@@ -188,3 +198,96 @@ def test_scope_and_archived_project(setup, api, engine):
     assert c.get(path + "/repository").json()["target"] is None
     assert c.delete(path + "/repository", headers=match).status_code == 409
     assert capture(c, path, access.source.head).status_code == 409
+
+
+@pytest.mark.parametrize("platform", ["GITHUB", "GITEE"])
+def test_signed_activity_isolated_by_binding(setup, engine, platform):
+    _, access, _, path = setup
+    access.source.platform = platform
+    hook = Hook(platform, access.project, 1, 42, secrets.token_bytes(32), {300: 1, 301: 99999})
+    app = create_app(access=replace(access, hook=hook))
+    c = client(app, "leader")
+    repo = path + "/repository"
+    target = {**TARGET, "platform": platform}
+    wrong = "GITHUB" if platform == "GITEE" else "GITEE"
+    assert c.post(repo + "/authorizations", json={**target, "platform": wrong}).status_code == 403
+
+    def attach(headers):
+        grant = c.post(repo + "/authorizations", json=target)
+        assert grant.status_code == 200
+        assert c.put(repo, json={**target, **grant.json()}, headers=headers).status_code == 204
+        view = c.get(repo)
+        assert view.json()["binding"]["platform"] == platform
+        return {"If-Match": view.headers["etag"]}
+
+    match = attach(NEW)
+    assert capture(c, path, access.source.head).status_code == 202
+    assert c.get(repo).json()["jobs"][0]["status"] == "SUCCEEDED"
+    anonymous = client(app)
+    anonymous.headers.clear()
+    assert anonymous.post(repo + "/authorizations", json=target).status_code == 403
+    delivery = str(uuid4())
+    prefix = "x-github" if platform == "GITHUB" else "x-cpac"
+
+    def send(sender, number=delivery, corrupt=False, rid=42):
+        body = {"repository": {"id": rid, "full_name": target["repository"]},
+                "sender": {"id": sender}, "ref": "refs/heads/main", "after": access.source.head,
+                "commits": [{"author": {"id": 300}}]}
+        if platform == "GITEE":
+            body["delivery"] = number
+        raw = json.dumps(body).encode()
+        headers = {prefix+"-event": "push", prefix+"-delivery": number,
+                   "content-type": "application/json",
+                   "x-hub-signature-256": "sha256=" + hmac.digest(hook.secret, raw, "sha256").hex()}
+        return anonymous.post(repo + "/hooks/1", content=raw + (b" " if corrupt else b""), headers=headers)
+
+    assert send(300, corrupt=True).status_code == 403
+    assert send(300, rid=43).status_code == 422
+    assert send(301).status_code == send(301).status_code == 204
+    assert send(300).status_code == 409
+    assert send(300, str(uuid4())).status_code == 204
+    assert c.get(repo).json()["binding"]["pushes"] == {"verified": 1, "unknown": 1}
+    with engine.connect() as db:
+        for table in ("submissions", "review_rounds"):
+            assert db.scalar(text(f"SELECT COUNT(*) FROM {table} WHERE project_id=:p"),
+                             {"p": access.project}) == 0
+    attach(match)
+    assert send(302, str(uuid4())).status_code == 409
+    assert c.get(repo).json()["binding"]["pushes"] == {"verified": 0, "unknown": 0}
+
+
+def test_gitee_native_rechecks_actor_and_event(setup, monkeypatch):
+    _, access, _, path = setup
+    access.source.platform = "GITEE"
+    secret = secrets.token_bytes(32)
+    service = platform_api.PlatformAPI("GITEE", TARGET["repository"], 42, secrets.token_hex(20),
+                                       {300: (1, secrets.token_hex(20))})
+    hook = Hook("GITEE", access.project, 1, 42, secrets.token_bytes(32), api=service, native_secret=secret)
+    app = create_app(access=replace(access, hook=hook))
+    leader, anonymous = client(app, "leader"), client(app)
+    anonymous.headers.clear()
+    url = path + "/repository"
+    target = {**TARGET, "platform": "GITEE"}
+    grant = leader.post(url + "/authorizations", json=target).json()
+    assert leader.put(url, json={**target, **grant}, headers=NEW).status_code == 204
+    payload = {"ref": "refs/heads/main", "before": "a"*40, "after": access.source.head}
+    body = dict(payload, hook_name="push_hooks", repository={"id": 42}, sender={"id": 300})
+    event = {"id": 4, "repo": {"id": 42}, "actor": {"id": 300}, "type": "PushEvent",
+             "payload": payload, "created_at": datetime.now(UTC).isoformat()}
+    profile = {"id": 300}
+    monkeypatch.setattr(platform_api, "get", lambda platform, path, token: profile if path == "/user" else [event])
+
+    def send(data, offset=0, corrupt=False):
+        stamp = str(int((time()+offset)*1000))
+        token = base64.b64encode(hmac.digest(secret, stamp.encode()+b"\n"+secret, "sha256")).decode()
+        return anonymous.post(url+"/hooks/1", json=data, headers={"X-Gitee-Event": "Push Hook",
+            "X-Gitee-Token": token + ("x" if corrupt else ""), "X-Gitee-Timestamp": stamp})
+
+    assert send(body, corrupt=True).status_code == send(body, offset=-400).status_code == 403
+    assert send(dict(body, after="b"*40)).status_code == 403
+    assert send(dict(body, sender={"id": 301})).status_code == 403
+    assert send(body).status_code == send(body).status_code == 204
+    profile["id"] = 301
+    event["id"] = 5
+    assert send(body).status_code == 204
+    assert leader.get(url).json()["binding"]["pushes"] == {"verified": 1, "unknown": 1}

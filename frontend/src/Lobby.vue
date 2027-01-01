@@ -12,7 +12,7 @@ defineEmits<{expired:[],select:[id:number],open:[id:number],create:[]}>()
 <template>
   <div class="title">
     <h1>{{ role==="ADMIN"?t("平台管理","Administration"):t("课程与项目","Courses & projects") }}</h1>
-    <ElButton v-if="course?.can_create" type="primary" :icon="Plus" @click="$emit('create')">{{t("创建项目","Create project")}}</ElButton>
+    <ElButton v-if="course && role!=='ADMIN'" type="primary" :icon="Plus" @click="$emit('create')">{{role==="TEACHER"?t("发布与审核选题","Manage topics"):t("选题与立项","Course topics")}}</ElButton>
   </div>
   <CourseSettings v-if="role!=='ADMIN'" :key="course?.id" :cid="course?.id ?? 0" :session="session"
     @created="$emit('select',$event)" @expired="$emit('expired')"/>
@@ -37,7 +37,7 @@ defineEmits<{expired:[],select:[id:number],open:[id:number],create:[]}>()
         <span class="tag">{{label(p.project_role)}}</span><span>{{label(p.stage)}}</span><ArrowRight/>
       </button>
       <p class="empty" v-if="!projects.length">{{ role==="TEACHER"?t("该课程暂无项目。","No projects yet."):
-        course.can_create?t("暂无项目，点击创建项目开始。","Create your first project to get started."):
+        course.can_create?t("暂无项目，点击选题与立项开始。","Create your first project to get started."):
         t("还没有加入小组，请联系组长或向教师申请立项权限。","Ask a leader to add you or request permission from your teacher.") }}</p>
     </section>
   </template>

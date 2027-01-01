@@ -126,6 +126,8 @@ def decide(conn: Connection, row: RowMapping, uid: int, body: Decision) -> dict:
     lines = [f"# 项目验收 #{rid}", f"教师 #{uid} · {body.decision} · {body.reason}",
              f"需求 v{args['srs']} · 计划 v{args['plan']}",
              f"确认 {sum(e.confirmed for e in body.evaluations)}/{len(body.evaluations)}"]
+    if course := base.get("origin"):
+        lines.append(f"选题 {course['kind']} {course['id']} v{course['version']} · 截止 {course['deadline']}")
     if base["integration"]:
         lines.append(f"集成 SHA {base['integration']['sha']}")
     for t in base["tasks"]:

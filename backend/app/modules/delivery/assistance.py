@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import HTTPException, Request
 from sqlalchemy import Connection, Engine, text
 
-from app.agents.versions import freeze
+from app.agents.versions import freeze, pin
 from app.common.clock import now
 from app.common.commands import event
 from app.common.idempotency import command_hash
@@ -77,10 +77,12 @@ def submit(engine: Engine, request: Request, pid: int, body: Assistance) -> dict
                 break
             args = {"p": pid, "u": user.id, "k": key}
             old = conn.execute(text("""
-                SELECT id,body_hash,result FROM agent_runs WHERE project_id=:p AND actor_id=:u
+                SELECT id,body_hash,result,actor_auth_version FROM agent_runs WHERE project_id=:p AND actor_id=:u
                     AND action='ASSIST' AND request_key=:k FOR UPDATE
             """), args).mappings().first()
             if old:
+                if old.actor_auth_version != user.auth_version:
+                    raise HTTPException(403, "ASSIST_DENIED")
                 if old.body_hash != digest:
                     raise HTTPException(409, "IDEMPOTENCY_MISMATCH")
                 if json.loads(old.result)["context"] != fresh:
@@ -97,6 +99,7 @@ def submit(engine: Engine, request: Request, pid: int, body: Assistance) -> dict
                     VALUES (:p,:u,'dev_assistant','ASSIST','SAMPLE','SUCCEEDED',:rev,:r,:k,:h,:t,:roles)
                 """), {**args, "roles": freeze("dev_assistant"), "rev": rev,
                        "r": json.dumps({"context": fresh, "output": output}), "h": digest, "t": now()}).lastrowid
+                pin(conn, rid)
                 event(conn, user.id, "ASSIST_READY", pid=pid, task_id=body.task_id, run_id=rid)
                 return receipt(rid)
             uid, ctx = user.id, fresh
@@ -110,13 +113,15 @@ def receipt(rid: int) -> dict:
 
 def read(conn: Connection, user, pid: int, rid: int, *, deliver: bool = True) -> dict | None:
     row = conn.execute(text("""
-        SELECT actor_id,result FROM agent_runs WHERE project_id=:p AND id=:r AND action='ASSIST'
+        SELECT actor_id,actor_auth_version,result FROM agent_runs WHERE project_id=:p AND id=:r AND action='ASSIST' AND mode='SAMPLE'
     """), {"p": pid, "r": rid}).mappings().first()
     if not row:
         return None
     p = project(conn, user, pid, lock=True)
     if row.actor_id != user.id:
         raise HTTPException(404, "NOT_FOUND")
+    if row.actor_auth_version != user.auth_version:
+        raise HTTPException(403, "ASSIST_DENIED")
     material = json.loads(row.result)
     ctx = material["context"]
     body = Assistance.model_validate({key: ctx[key] for key in Assistance.model_fields})

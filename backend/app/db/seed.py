@@ -2,7 +2,7 @@
 import os
 import secrets
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, inspect, text
 
 from app.core.security import password_hash
 from app.core.config import Settings
@@ -37,6 +37,9 @@ def seed(engine: Engine, *, compose: bool = False) -> None:
             INSERT INTO course_enrollments (course_id,user_id,active,can_create) VALUES
             (1,1,1,1),(1,2,1,0),(1,3,1,1),(1,7,0,1),(2,1,1,0),(2,3,1,1)
         """))
+        # 升级演练还会在旧版结构上播种。
+        if any(c["name"] == "can_create_course" for c in inspect(conn).get_columns("users")):
+            conn.execute(text("UPDATE users SET can_create_course=1 WHERE demo=1 AND role='TEACHER'"))
         p1 = insert_project(conn, ProjectInput(course_id=1, title="实验室设备预约系统",
                             initial_requirement="学生选择设备和时段提交预约。多人同时预约时，只允许一人成功。"), 1)
         p2 = insert_project(conn, ProjectInput(course_id=1, title="图书借阅管理系统"), 3)

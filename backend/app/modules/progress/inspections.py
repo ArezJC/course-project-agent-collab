@@ -76,8 +76,11 @@ def scan(conn: Connection, pid: int, at: datetime) -> dict:
     """调用方已锁定开发阶段项目，与派发、转派和审查共用项目锁。"""
     args = {"p": pid, "at": at}
     active = {(r.task_id, r.kind): r for r in conn.execute(text(CURRENT), args).mappings()}
-    rows = conn.execute(text("SELECT * FROM tasks WHERE project_id=:p ORDER BY task_id"),
-                        args).mappings().all()
+    rows = conn.execute(text("""
+        SELECT * FROM tasks WHERE project_id=:p
+        AND plan_version=(SELECT MAX(version) FROM plan_versions WHERE project_id=:p)
+        ORDER BY task_id
+    """), args).mappings().all()
     changes = []
     for task in rows:
         kinds = classify(task.status, task.due_at, at, dependencies(conn, task))

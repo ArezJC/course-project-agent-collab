@@ -37,7 +37,7 @@ def active(conn: Connection, pid: int, uid: int, access: Access) -> RowMapping:
     binding = bindings.current(conn, pid)
     if not binding or binding.revoked or binding.actor_id != uid:
         raise HTTPException(409, "BINDING_CHANGED")
-    access.check(pid, uid, binding.repository)
+    access.check(pid, uid, binding.repository, binding.platform)
     return binding
 
 

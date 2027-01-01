@@ -1,6 +1,7 @@
 """所有写入和密钥输入均使用临时目录及虚构值，不访问工作树的密钥。"""
 import getpass
 import os
+import os
 import stat
 import sys
 import warnings
@@ -146,3 +147,43 @@ def test_only_app_receives_key(path, args, enabled, monkeypatch):
     command(monkeypatch, *args)
     assert local_env.KEY not in os.environ
     local.uvicorn.run.assert_called_once()
+
+
+def test_delivery_scope_is_separate(path, monkeypatch):
+    monkeypatch.setenv("CPAC_MODEL_MODE", "REAL")
+    monkeypatch.setenv(local_env.KEY, "mock-only-value")
+    versions = set()
+    for scope in ("FICTIONAL_SRS", "FICTIONAL_SRS_PLAN", "FICTIONAL_DELIVERY", "FICTIONAL_SUPERVISION"):
+        monkeypatch.setenv("CPAC_MODEL_SCOPE", scope)
+        cfg = provider.Provider.load()
+        assert cfg.delivery_enabled == (scope == "FICTIONAL_DELIVERY")
+        assert cfg.planning_enabled == (scope == "FICTIONAL_SRS_PLAN")
+        assert cfg.supervision_enabled == (scope == "FICTIONAL_SUPERVISION")
+        versions.add(cfg.version)
+    assert len(versions) == 4
+
+
+def test_replay_is_opt_in_and_bounded(path, monkeypatch):
+    """原有授权不可借并行开关启用其他角色。"""
+    monkeypatch.setenv("CPAC_MODEL_MODE", "REAL")
+    monkeypatch.setenv(local_env.KEY, os.urandom(16).hex())
+    monkeypatch.setenv("CPAC_REPLAY_WORKERS", "2")
+    for mode in ("FICTIONAL_SRS", "FICTIONAL_SRS_PLAN", "FICTIONAL_DELIVERY", "FICTIONAL_SUPERVISION"):
+        monkeypatch.setenv("CPAC_MODEL_SCOPE", mode)
+        cfg = provider.Provider.load()
+        assert cfg.requirements_enabled == mode.startswith("FICTIONAL_SRS")
+        assert cfg.review_parallelism == 1 and cfg.review_batch_size == 4
+        assert not (cfg.delivery_enabled and cfg.supervision_enabled)
+    monkeypatch.setenv("CPAC_MODEL_SCOPE", "FICTIONAL_REPLAY")
+    versions = set()
+    for count in ("1", "2"):
+        monkeypatch.setenv("CPAC_REPLAY_WORKERS", count)
+        cfg = provider.Provider.load()
+        assert cfg.requirements_enabled and cfg.planning_enabled and cfg.delivery_enabled and cfg.supervision_enabled
+        assert cfg.review_parallelism == int(count) and cfg.review_batch_size == 2
+        assert cfg.projects == (1,) and cfg.max_calls == 4
+        versions.add(cfg.version)
+    assert len(versions) == 2
+    monkeypatch.setenv("CPAC_REPLAY_WORKERS", "3")
+    with pytest.raises(ValueError):
+        provider.Provider.load()

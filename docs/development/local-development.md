@@ -51,8 +51,8 @@ uv run --directory backend --frozen python local.py demo
 
 打开 [本地演示](http://127.0.0.1:8010/)，端口占用可在最后增加 `--port 18010`。演示登录按钮分别建立虚构组长、组员、教师和管理员的真实服务端会话。可在启动前通过当前进程的 `DEMO_PASSWORD` 注入一次性测试口令，使用账号 `leader` 等验证密码登录。未设置时启动器随机生成口令，不显示或保存明文，可直接使用演示按钮。
 
-1. 以组长进入软件工程课，查看自己在两个项目中的不同身份。切换到数据库课，验证没有立项按钮。
-2. 回到软件工程课，创建项目，刷新后核对需求分析阶段、初始需求、组长与创建事件。复制带项目编号的页面地址。
+1. 以组长进入软件工程课，查看自己在两个项目中的不同身份。切换到数据库课，验证只能浏览选题，不能领取或提交。
+2. 回到软件工程课，按[选题步骤](#stage-8-2)领取教师发布的项目，刷新后核对需求分析阶段、初始需求、组长与创建事件。复制带项目编号的页面地址。
 3. 退出并用组员打开该地址，应提示资源不可用。该课教师可查看，管理员无项目权限。
 
 ### 步骤 1 样例追问与需求锁定
@@ -208,8 +208,144 @@ uv run --directory backend --frozen python rehearsal.py load
 ```
 
 - 每个命令独立运行。demo 创建已送验的虚构报告项目，按终端输出的回环地址以教师身份打开对应项目，回车结束。其他演练自动退出。前端构建使用临时目录。每次使用随机项目名和凭据，只释放该次容器、网络和卷。不要在个人环境执行清卷操作。
-- upgrade 在 0009 演示库模拟取件中断和模型已发出但未结算，升至 0010 后再重启。确认旧项目、过期租约、未知用量和两层预留。
+- upgrade 在 0010 演示库模拟取件中断和模型已发出但未结算，升至 0013 后再重启，并在尚无选题的演示库回退至 0011 后重新升级。确认旧项目、过期租约、未知用量和两层预留。
 - recovery 从空卷初始化，停 Web 和 API 后在内存按同一恢复点提取数据库与索引引用的原件。会话表仅备份结构，排除历史会话、导出副本与缓存。重启核对后停止整个源环境，再用备份恢复至新卷，确认重登前会话数为零。新卷恢复前检查空库，逐个核对证据长度与 SHA-256，重登并验证待决、派发重放、导出重建及故障阻断。演练中的故障注入只针对本次虚构数据，不能用于真实备份。
-- load 经过同源代理，10 个虚构账号各有 20 任务的项目。预热后每轮每人 10 次读任务、新立项、样例追问和 SSE，重复 3 轮。P50/P95 取向上取整的顺序统计量，异常计错并按无穷大计时。首条有效事件从发出追问算到收到 NEEDS_HUMAN。真实模型首段、排队及全程需另行实测。
+- load 经过同源代理，10 个虚构账号各有 20 任务的项目。预热后每轮每人 10 次读任务、领取预先发布的命题、样例追问和 SSE，重复 3 轮。P50/P95 取向上取整的顺序统计量，异常计错并按无穷大计时。首条有效事件从发出追问算到收到 NEEDS_HUMAN。真实模型首段、排队及全程需另行实测。
 
 [Compose 定义](../../deploy/compose.yaml)仅开放 127.0.0.1 的 Web 端口。Nginx 关闭代理缓冲，API 内运行后台任务。MySQL 与 RustFS 通过内部网络使用独立卷。应用启动检查私有桶读写和匿名 403。容器演示用同一环境的数据库迁移与运行账号、桶初始化与运行凭据，仅处理虚构材料。禁止复用为标准部署。正式 TLS、密钥托管、迁移与运行最小权限分离、对象生命周期和外部集成另按[部署设计](./06-operations.md#deployment)验收。不要输出展开的 Compose 环境。
+
+<a id="stage-8"></a>
+## 步骤 8 · 平台扩展与实验
+
+[接口](./14-api-guide.md#stage-8) · [实验包](./28-evaluation.md#offline) · [交接记录](./11-work-plan.md#stage-8)
+
+- 使用步骤 5 的 `--delivery` 演示。组长进入开发阶段后提出 A2 提示修订，检查影响范围、旧版与新版本。负责人在被退回的提交上附补证，教师受理后核对新轮次，下载原件和独立补证。文档中心按版本下载可用的 Word 文件。
+- 完整回归沿用 `uv run --directory backend --frozen python local.py check`。平台取件使用离线 Git 对象，推送使用临时随机密钥及服务端模拟身份映射。未注入 Hook 时关闭回调。Gitee 适配器要求可信核验器证明部署公钥、目标仓库、单仓和只读范围，证明有效期不超过五分钟。专用平台配置见[步骤 8 平台扩展](#stage-8-platform)。不要用真实地址或个人凭据替换测试夹具。
+- 步骤 7 的构建与 Compose 现在使用 cpac-demo-api:0013-admin。先执行 `python deploy/build.py`，然后分别执行 `uv run --directory backend --frozen python rehearsal.py upgrade` 与 `uv run --directory backend --frozen python rehearsal.py recovery`。恢复覆盖换版、重审补证、配套备份、停机还原和 Markdown / Word 逐字节重建，演练后自动释放临时环境。
+- `uv run --directory backend --frozen python -m pytest -q tests/unit/test_evaluation.py` 用合成输入验证离线实验工具。按[评测说明](./28-evaluation.md#offline)准备一份人工核验表。真实双平台联调、模型运行和按统一标准核验的结果须单独取证。
+
+<a id="stage-8-1"></a>
+### 8.1 · LangGraph 编排与恢复
+
+[运行契约](./03-contracts.md) · [节点详情](./14-api-guide.md#stage-8-1) · [验证记录](./11-work-plan.md#stage-8-1-checks)
+
+沿用 Python 3.12 和 backend 的 uv 锁文件。前端与容器仍按步骤 7 构建，依赖变更后需重建镜像。默认 SAMPLE 不请求模型。无需配置追踪服务或额外数据库。以下命令从仓库根目录执行。
+
+```sh
+uv lock --directory backend --check
+uv run --directory backend --frozen python -m pytest -q tests/unit/test_workflow.py tests/unit/test_graph_events.py
+uv run --directory backend --frozen python local.py check
+```
+
+容器无法访问 Python 包索引时，可在宿主机使用 Python 3.11 以上运行 `python deploy/build.py --wheelhouse "$WHEELHOUSE"`。先将 WHEELHOUSE 指向仓库外专用目录，放入与目标镜像 Python 3.12、Linux 架构和 glibc 兼容的全部生产 wheel。可用 `uv export --directory backend --frozen --no-dev --no-emit-project --no-header` 核对版本和摘要。脚本仅复制通过摘要检查的普通 wheel 文件，容器内 pip 禁用索引并再次按包名和哈希校验，缺包即失败。该模式只替代 pip 下载，基础镜像和系统包仍需可用缓存或网络。
+
+- 前两条检查依赖及注入节点、SSE 的行为。完整回归需要本机 Docker 服务、MySQL 和 RustFS 镜像。模型请求由测试替身接管。跨进程用例仅允许在启动器创建的本机测试库运行。
+- 现有虚构需求案例接入需求分析和架构复核。复核默认一批四项、串行，测试可在服务侧注入每批两项、最多两路并发。每次运行默认最多四次请求，预算或次数不足则停止，禁止用部分批次生成门禁。手工修改从复核开始，争议最多修订一次。既有本地规则样例保留。
+- 恢复扫描与超时清算分开，每五秒扫描限定项目，单进程最多同时领取两次运行。领取后初始租约 15 秒，调用时延长为单次超时加 15 秒，仍受总截止时间约束。网络等待期间无数据库事务。重启后须等旧租约失效。等待人的决定只回读业务记录。
+- 发送不明保持 UNKNOWN 和双层预留，已结算但缺少对应校验结果时停止，禁止用新请求掩盖中断。默认不重试。仅在服务端显式开启且传输确认 NOT_SENT 时允许重试一次，原预留释放，新尝试独立计数。无外发授权时只运行上述测试。
+
+<a id="stage-8-2"></a>
+### 8.2 · 课程命题、自拟选题与需求规划复核
+
+[选题接口](./14-api-guide.md#stage-8-2) · [实测页面](./ui-v1/README.md#topics) · [开发自查](./11-work-plan.md#stage-8-2-checks)
+
+1. 在仓库根目录执行 `npm --prefix frontend run build`、`uv run --directory backend --frozen python local.py demo --delivery`。保持 SAMPLE，使用虚构账号。以教师进入软件工程课的“发布与审核选题”，发布设备预约项目。填写未来截止时间、项目要求和两条标准，每行一条。
+2. 退出后以组长进入同课“选题与立项”。确认领取，核对项目身份、初始阶段和来源 v1。教师修订同一题目后，原项目仍读 v1。切换到无许可的组员，确认不能立项。
+3. 在同课另提自拟题。待审期间不能再领取。教师填写理由退回，组长在“我的提案”中修改重提。教师核对 v2 后通过，打开新项目，检查旧意见和新版记录。
+4. 组长补答并确认需求，核对 C1、C2 只读。规划页试删一项标准的所有检查或将任务排到课程截止后，重审必须提示问题且不能派发。任务按 UTC 日末到期，课程不足一个 UTC 日末时须在立项前调整期限。核对修改稿、确认派发后可按步骤 7 验证纯报告归档。
+5. 运行 `uv run --directory backend --frozen python local.py check`。测试使用临时 MySQL、RustFS 和注入模型响应。旧库升级、回退与备份恢复按步骤 7 验证。降级会丢失新选题记录，只在未写选题的隔离库演练。
+
+默认真实需求授权 FICTIONAL_SRS 不包括规划。另获虚构项目的材料外发和费用授权后，才可在演示进程显式设定 `CPAC_MODEL_SCOPE=FICTIONAL_SRS_PLAN`，按步骤 1 启动 DeepSeek 演示。仍只允许固定种子项目 1。组长确认需求后可选择模型规划，发送前核对正式需求、组员编号、技能、容量、草案和反馈。每次运行默认最多四次调用，首稿最多修订复审一次。中断、超额或缺批时不派发，需人工处理。新选题不自动取得真实模型授权。
+
+<a id="stage-8-3"></a>
+### 8.3 · 报告审查、开发辅助与整改
+
+[请求契约](./14-api-guide.md#stage-8-3) · [协作验收](./05-acceptance.md#agent-checks)
+
+- 无需外发即可执行 `uv run --directory backend --frozen python -m pytest -q tests/unit/test_delivery_agents.py`。完整回归使用 `uv run --directory backend --frozen python local.py check`，模型只走注入响应。
+- 取得虚构预约项目的报告片段、检查项、所选整改依据和费用授权后，在仓库根目录构建前端，再运行 `CPAC_MODEL_SCOPE=FICTIONAL_DELIVERY uv run --directory backend --frozen python local.py demo --deepseek --delivery`。使用已配置的服务端凭据。仅开放种子项目 1，需求和规划使用本地样例。启动命令不修改配置文件。
+- 组长确认需求后编辑规划，保留可独立开展的报告任务，分给组员并确认派发。将验收条件中的单人预约和并发互斥分别映射到报告检查项。组员开始任务并上传虚构 DOCX 或 PDF。每个约定章节单独一行，标题后用中文冒号写必要的证据，避免任何身份信息。无关段落、原件、源码、申诉补证不发送。
+- 组员在待复核的报告上主动请求审查。逐项核对定位和建议，教师回读原件后独立决定。缺章、无法可靠解析和已撤回的轮次不送模型。教师退回后由本人选择一项求助，FULL 才可调用，OFF 禁止辅助，脚手架只用固定模板。核查本人可见性、降权、重提、历史原件和时间轴。
+- 核对项目与管理员用量，未知发送禁止自动重发。退出后仅清理本次临时实例。真实 Git 平台、课程材料、外部追踪均不在此范围。
+
+<a id="stage-8-4"></a>
+### 8.4 · 督导、规划咨询与教师验收
+
+[请求契约](./14-api-guide.md#stage-8-4) · [联调记录](./11-work-plan.md#stage-8-4-live) · [协作验收](./05-acceptance.md#agent-checks)
+
+1. 离线执行 `uv run --directory backend --frozen python -m pytest -q tests/unit/test_supervision.py`。完整回归执行 `uv run --directory backend --frozen python local.py check`，使用本机临时 MySQL、RustFS、本地 Git 对象与注入响应。无需配置真实供应商。
+2. 仅在获准向 DeepSeek 发送虚构预约项目必要风险、任务检查项和验收证据引用并使用额度后，先构建前端，再运行 `CPAC_MODEL_SCOPE=FICTIONAL_SUPERVISION uv run --directory backend --frozen python local.py demo --deepseek --delivery`。配置只对该进程生效。种子项目 1 用本地需求和规划，保留两个有硬前置的报告任务，另留一项独立任务。
+3. 教师立即巡检，组长在进度督导中主动请求解释。核对同一风险编号的意见和一次规划咨询，重扫后用量不变。生成周报并由另一身份打开同周原文。用任务看板改派后，旧建议应从当前风险中消失。定时巡检不自动调用供应商。
+4. 责任人依次交付，教师逐项审查。组长发起纯报告验收，任课教师请求汇总，核对每项的任务、提交与证据编号。退回时包含硬依赖下游，独立任务保留。重提后新建轮次再核验。漏合并场景用[本地取件测试](../../backend/tests/integration/test_acceptance.py)验证，普通演示命令没有源码仓库授权。
+5. 对照项目与管理员用量，分别核查本地规则、模型建议和人工决定。模型不可用仍按规则和原件复核。未知发送不重发。不得连接未经授权的 Git 平台或执行学生代码。
+
+<a id="stage-8-5"></a>
+### 8.5 · 五角色协作回放与验证
+
+[联调记录](./11-work-plan.md#stage-8-5-live) · [接口](./14-api-guide.md#stage-8-5) · [脱敏记录](./evidence/stage-8-5.csv)
+
+**离线复算。** 在仓库根目录执行以下命令。复算使用冻结的输入和输出单价，每百万 Token 分别为 2 元和 8 元，不联网、不读取服务端密钥。
+
+~~~sh
+uv run --directory backend --frozen python replay.py ../docs/development/evidence/stage-8-5.csv
+uv run --directory backend --frozen python -m pytest -q tests/unit/test_replay.py
+~~~
+
+**业务回放。** 仅在五角色材料外发及费用均获准后，构建前端并运行 `CPAC_MODEL_SCOPE=FICTIONAL_REPLAY uv run --directory backend --frozen python local.py demo --deepseek --delivery`。只开放原始种子项目 1。保持同一个临时库，退出演示会销毁数据。原有独立授权范围继续有效。普通演示可用两个有硬依赖的报告任务，无真实 Git 许可时不可启用外部取件。
+
+1. 按 8.2 用组长身份补答预约互斥规则，核对需求修订、规划复审和门禁。锁定需求后反查真实规划，主动漏掉 A2 再补齐，核对需人工处理和一次派发。
+2. 按 8.4 触发阻塞、规划咨询和周报，组长核对前置后决定改派。按步骤 8 预览变更，分别取消和确认。按 8.3 交付虚构报告、教师退回、组员本人选一项整改求助，重提后再次核验。以教师身份进行项目验收和重验，核对历史版本与任务范围。
+3. 项目和平台按尝试复算。只记录必要编号、摘要、状态、计量与耗时。遇到未知发送停止，未得到授权不得扩大样本。跨进程中断、撤权、漏批和本机 Git 取证由 `local.py check` 使用注入响应覆盖。
+
+**独立批次对比。** 此项在第一步锁定需求之前进行。本次使用同库进程内应用客户端，每次在前一运行结束后重新创建应用，保留同一 MySQL 与 RustFS。用进程环境变量 `CPAC_REPLAY_WORKERS` 选 1 或 2，仅回放范围读取，勿写入 .env。不设置时沿用单批四项。对比时每批两项，先 F1、N1，再 A1、A2。只比较人工修订后的独立首轮复核，不并行起草、修订和人工决定。首稿和后续业务操作使用默认配置。
+
+- 固定同一补答与两份完整候选稿，乙只在甲的 A1 中细化报告保留内容。按甲串、乙双、甲双、乙串、甲双、乙串、甲串、乙双顺序依次修订。每次从当前待决版本提交，不在两个配对请求之间添加驳回反馈。配对校验稿件和每批实际请求体的 SHA-256，不以配置相关的恢复摘要判定输入相同。
+- 墙钟时间从发起修订请求前至读取终态详情后，使用单调时钟，每个运行只计一次。每批一行，按节点编号关联尝试和 checked_ids。按预先约定的配对数复算，默认四对。缺记录或配对不一致拒绝汇总。失败行保留 FAILED，UNKNOWN 用量留空单列。该表适用于每次两批各一次尝试的对比。若发生重试或追加修订，应另列完整运行和费用，不能删去额外尝试套用该表。
+
+<a id="stage-8-platform"></a>
+## 步骤 8 平台扩展与开发期换版
+
+先按步骤 5 启动本机交付演示。开发阶段用组长账号进入需求变更，选择“增删需求、任务与依赖”。可在未启用真实 Git 的情况下使用报告任务。对照[换版接口](./14-api-guide.md#stage-8-platform)核对预览、撤销与确认，检查旧文档、已退役任务历史和新一轮教师验收。
+
+默认不接入真实仓库。沿用步骤 3 的仓库、SSH 主机和单仓只读部署身份约束。GitHub 使用原有专属部署密钥探测，Gitee 同时检查仓库元数据、实时部署公钥及可信部署方的只读独占证明。只在取得指定虚构私有仓外联授权后，使用本机演示项目 1、组长 1 和仓库外的 UTF-8 JSON 专属配置。该模式与 --github-fixture、--deepseek 互斥。下面的变量只传递文件路径。
+
+```sh
+uv run --directory backend --frozen python local.py demo --platform-fixture "$PLATFORM_FILE"
+```
+
+- 配置文件、证明文件均为本用户独立普通文件，绝对路径，权限 400 或 600，最多 16 KiB。部署私钥路径仍走 CPAC_DEPLOY_IDENTITY，权限 600，不能使用个人密钥。配置不会自动读取其他工作树。不要在版本库、命令行或工单中写入凭据。
+- 配置含 project、actor（均为整数 1）、platform（GITHUB 或 GITEE）、repository（owner/repo）、repository_id（平台数字编号）。Gitee 还需要 reader（服务端获准的只读 API 凭据）和 proof（独立证明文件的路径）。缺少 binding_version 时不注册推送入口。
+- 证明由可信部署管理方核验后短时签发，包含 repository、repository_id、key_id、public_sha256（公钥类型、一个空格、Base64 公钥主体的 SHA-256 十六进制）、read_only 与 single_repository（必须均为 true）、expires_at（Unix 秒，未来最多 300 秒）。每次 refs 或 fetch 重新读取。不能从拉取成功或密钥列表自行推断单仓只读，平台查询与独立证明任何一侧失败均拒绝。若部署方没有独占控制能力就保持关闭。
+- 接收推送时指定 binding_version 和本版独有的 hook_secret（至少 32 字节）。可选 accounts 为对象数组，每项含 member_id、platform_id 和经该成员授权的专用身份查询凭据 credential。两侧编号均不得重复。部署端负责核验站内成员关系和凭据归属，运行时调用平台本人接口验证平台数字编号，组内有效性在项目锁内再次核验。仅统计本版活动。换绑须轮换密钥并使用新版本配置，勿将演示服务整体暴露到公网。
+- [Gitee API 规格](https://gitee.com/api/v5/swagger_doc.json)用于仓库、公钥、事件与本人查询，[GitHub 本人接口](https://docs.github.com/en/rest/users/users#get-the-authenticated-user)核验 GitHub 账号。固定 HTTPS 主机，只用请求头传递凭据，禁止重定向。若专属环境不支持 Bearer、限定权限或提供的事件字段不足，保留拒绝或未知结果，不降级为 URL 携带凭据。平台兼容性以真实专属环境的验证记录为准。
+
+<a id="stage-9-backend"></a>
+## 步骤 9 · 管理员后端
+
+[后台接口](./14-api-guide.md#admin)覆盖师生、授权、学院专业班级、五角色配置、监控与用量、故障与操作审计。U13 页面待接入。标准与演示应用均注册管理接口，演示账号与正式师生隔离。仅用下列命令在仓库根目录复现开发自查。
+
+~~~sh
+uv run --directory backend --offline --frozen python local.py check
+python deploy/build.py
+uv run --directory backend --offline --frozen python rehearsal.py upgrade
+uv run --directory backend --offline --frozen python rehearsal.py recovery
+~~~
+
+完整回归在临时库中使用虚构管理员和师生模拟标准 HTTPS 会话。演练使用本机镜像，前端在临时目录中重新构建。演示账号仅限本机独立的临时数据库。管理员可在演示环境新建禁用的虚构师生，这些账号不能通过演示快捷登录。标准环境未启用演示专用的模型调用和存储路由。
+
+### 受控初始化
+
+部署负责人先确认正式环境的 HTTPS 来源和独立数据库，核对账号本人。仅在初始化正式环境且已获授权时使用下列命令。第一条只用于预置首个管理员，第二条用于后台新建的禁用师生。请替换示例账号和显示名，口令由本人在终端按提示输入两次，长度 12～256 个字符。命令不支持重置、覆盖或在演示模式运行。
+
+~~~sh
+uv run --directory backend --frozen python -m app.modules.admin.credentials manager --bootstrap "平台管理员"
+uv run --directory backend --frozen python -m app.modules.admin.credentials teacher01
+~~~
+
+师生初始化成功后仍为禁用。管理员刷新资料取得新 ETag，再单独启用。禁用、重新启用、切换角色和变更建课权会递增授权版本并撤销全部会话。已发送的模型请求仍结算，失效授权不能发布在途结果。个人辅助读取和重放也要复验授权代次。教师失去建课权仍可管理本人原有课程。
+
+### 迁移与恢复
+
+升级前停写、排空作业、备份并核对数据库和原件。迁移 0013_admin 清理旧会话，保留原教师建课权限，不猜测历史归属和运行版本。配置恢复须把旧参数重新发布成新版本。只有无新增平台数据的临时演练库允许执行结构回退。正式环境使用升级前备份和配套旧镜像，避免丢失新账号、审计或配置记录。
+
+新镜像 cpac-demo-api:0013-admin 保留原演练隔离策略。恢复比对账号状态、角色配置、运行映射、审计和命令回执，复查重登与旧发布请求重放。旧会话行不纳入备份。

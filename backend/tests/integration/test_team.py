@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from app.main import create_app
 from app.modules.snapshots.bindings import Access
-from tests.helpers import client, decision, pending_srs, run_command
+from tests.helpers import TOPIC, claim, client, decision, pending_srs, run_command
 
 NEW = {"If-None-Match": "*"}
 PROFILE = "/api/me/profile"
@@ -48,7 +48,8 @@ def test_course_policy_and_roster(api):
     assert teacher.put(path, headers=NEW, json=payload).status_code == 204
     assert teacher.put(path, headers=NEW, json=payload).status_code == 412
     assert any(row["id"] == cid and row["can_create"] for row in leader.get(url).json())
-    pid = post(leader, "/api/projects", {"course_id": cid, "title": "预约"}).json()["id"]
+    ref = post(teacher, course + "/topics", TOPIC).json()
+    pid = claim(leader, ref, cid=cid).json()["project_id"]
     assert teacher.put(path, headers=match(teacher, path),
                        json={"active": False, "can_create": False}).status_code == 204
     assert leader.get(f"/api/projects/{pid}").status_code == 404

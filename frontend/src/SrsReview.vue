@@ -30,6 +30,7 @@ function startEditing(){
   mode.value="edit"
 }
 function itemName(id:string) {
+  if(id.startsWith("C"))return t("课程验收标准 · 只读","Course criterion · read only")
   if(id==="F1") return t("核心功能","Function")
   if(id==="N1") return t("冲突规则","Conflict rule")
   if(id==="A1") return t("验收场景","Acceptance scenario")
@@ -98,7 +99,7 @@ async function send(){
         <h3><b>{{item.id}}</b>{{itemName(item.id)}}
           <small v-if="item.related_ids.length">{{t("关联","Refs")}} {{item.related_ids.join(" · ")}}</small>
         </h3>
-        <textarea v-if="mode==='edit'" v-model="fields[item.id]" :aria-label="item.id+' '+itemName(item.id)"
+        <textarea v-if="mode==='edit' && !item.id.startsWith('C')" v-model="fields[item.id]" :aria-label="item.id+' '+itemName(item.id)"
           rows="3" :disabled="busy" required/>
         <p v-else>{{item.text}}</p>
         <details v-if="before(item.id) && before(item.id)!==item.text">

@@ -53,19 +53,19 @@ async function load(){
   }catch(e){if(fresh()) fail(e)}
   finally{if(fresh()) busy.value=false}
 }
-async function download(item:api.Publication,original=false){
+async function download(item:api.Publication,original=false,format:"md"|"docx"="md"){
   const fresh=next()
   error.value=""
   busy.value=true
   try{
-    const url=original?"/artifacts/"+item.submission_id:"/documents/"+item.id+"/download?format=md"
+    const url=original?"/artifacts/"+item.submission_id:"/documents/"+item.id+"/download?format="+format
     const response=await fetch(path+url,{credentials:"same-origin",redirect:"error",signal:AbortSignal.timeout(35000)})
     if(!response.ok) throw new api.ApiError(response.status,"DOWNLOAD",response.headers.get("X-Request-ID")??"")
     const file=await response.blob()
     if(!fresh()) return
     const link=document.createElement("a")
     link.href=URL.createObjectURL(file)
-    link.download=response.headers.get("Content-Disposition")?.match(/filename="([\w.-]+)"/)?.[1]??"document.md"
+    link.download=response.headers.get("Content-Disposition")?.match(/filename="([\w.-]+)"/)?.[1]??"document."+format
     link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),1000)
   }catch(e){if(fresh()) fail(e)}
@@ -104,6 +104,9 @@ onBeforeUnmount(()=>next())
       <h3>{{doc.task_id}} {{name(doc.kind)}} · v{{doc.version}}</h3>
       <div class="filters">
         <button class="active" :disabled="busy" @click="download(doc)"><Download/>{{t("下载 Markdown","Download Markdown")}}</button>
+        <button v-if="doc.word_available" :disabled="busy" @click="download(doc,false,'docx')">
+          <Download/>{{t("下载 Word","Download Word")}}
+        </button>
         <button v-if="doc.submission_id" :disabled="busy" @click="download(doc,true)">
           <Download/>{{t("原始证据","Evidence")}} #{{doc.submission_id}}
         </button>

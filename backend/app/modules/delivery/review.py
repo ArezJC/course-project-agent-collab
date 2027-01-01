@@ -24,9 +24,16 @@ from app.modules.documents.repository import publish_review
 from app.modules.projects.repository import project
 
 SELECT = """
-    SELECT s.*,j.sha,j.binding_version,j.branch,r.round_no,r.verdict,r.evidence,r.reason,r.teacher_id
+    SELECT s.*,COALESCE(s.reopened_version,s.task_version) AS active_version,
+        a.id AS appeal_id,a.status AS appeal_status,a.reason AS appeal_reason,a.reply AS appeal_reply,
+        a.sha256 AS appeal_digest,
+        (SELECT JSON_ARRAYAGG(JSON_OBJECT('id',x.id,'key',x.object_key,'size',x.size_bytes,'digest',x.sha256))
+         FROM appeals x WHERE x.project_id=s.project_id AND x.submission_id=s.id
+         AND x.status='ACCEPTED' AND x.review_round<r.round_no) AS attachments,
+        j.sha,j.binding_version,j.branch,r.round_no,r.verdict,r.evidence,r.reason,r.teacher_id
     FROM submissions s LEFT JOIN snapshot_jobs j ON j.id=s.job_id AND j.project_id=s.project_id
     JOIN review_rounds r ON r.project_id=s.project_id AND r.submission_id=s.id
+    LEFT JOIN appeals a ON a.project_id=s.project_id AND a.submission_id=s.id AND a.review_round=r.round_no
     WHERE s.project_id=:p AND s.task_id=:t
 """
 
@@ -45,7 +52,9 @@ def find(conn: Connection, pid: int, tid: str, sid: int | None = None) -> RowMap
 
 
 def public(row: RowMapping) -> dict:
-    return {"submission_id": row.id, "artifact_id": row.id, "version_no": row.version_no,
+    appeal = {"appeal_id": row.appeal_id, "status": row.appeal_status, "reason": row.appeal_reason,
+              "reply": row.appeal_reply, "sha256": row.appeal_digest} if row.appeal_id else None
+    return {"appeal": appeal, "submission_id": row.id, "artifact_id": row.id, "version_no": row.version_no,
             "actor_id": row.actor_id, "format": row.format, "sha256": row.sha256,
             "size_bytes": row.size_bytes, "sha": row.sha, "branch": row.branch,
             "binding_version": row.binding_version, "review_round": row.round_no,
@@ -57,6 +66,8 @@ def public(row: RowMapping) -> dict:
 
 def original(store: Storage, row: RowMapping) -> bytes:
     try:
+        for item in json.loads(row.get("attachments") or "[]"):
+            store.read(row.project_id, item["key"], item["size"], item["digest"])
         return store.read(row.project_id, row.object_key, row.size_bytes, row.sha256)
     except EvidenceMismatch:
         raise HTTPException(409, "EVIDENCE_MISMATCH") from None
@@ -88,6 +99,10 @@ def record(conn: Connection, task: RowMapping, uid: int, evidence: tuple[str, in
     args = {"p": pid, "t": tid, "v": task.task_version + 1, "u": uid, "n": number,
             "j": job_id, "key": key, "fmt": fmt, "size": size, "h": digest, "now": now(),
             "diff": json.dumps(diff) if diff else None}
+    if previous:
+        conn.execute(text("""
+            UPDATE appeals SET status='SUPERSEDED' WHERE project_id=:p AND submission_id=:sid AND status='PENDING'
+        """), {"p": pid, "sid": previous.id})
     sid = conn.execute(text("""
         INSERT INTO submissions(project_id,task_id,version_no,actor_id,task_version,job_id,
             format,object_key,size_bytes,sha256,created_at,comparison)
@@ -152,7 +167,7 @@ def transition(conn: Connection, row: RowMapping, result: str, reason: str, evid
 def is_current(task: RowMapping, row: RowMapping | None, sid: int, number: int, verdict: str) -> bool:
     return bool(row and row.id == sid and not row.withdrawn and row.round_no == number
                 and row.verdict == verdict and task.status == "PENDING_REVIEW"
-                and row.task_version == task.task_version and task.assignee_id == row.actor_id)
+                and row.active_version == task.task_version and task.assignee_id == row.actor_id)
 
 
 def evaluate(engine: Engine, store: Storage, pid: int, tid: str, sid: int, number: int) -> None:
@@ -164,7 +179,8 @@ def evaluate(engine: Engine, store: Storage, pid: int, tid: str, sid: int, numbe
             return
         checks = conn.execute(text("""
             SELECT check_id,item_id,check_text FROM task_requirements
-            WHERE project_id=:p AND task_id=:t ORDER BY check_id
+            WHERE requirement_version=(SELECT MAX(version) FROM requirement_versions WHERE project_id=:p)
+            AND project_id=:p AND task_id=:t ORDER BY check_id
         """), {"p": pid, "t": tid}).mappings().all()
     try:
         raw = original(store, row)
@@ -189,7 +205,11 @@ def evaluate(engine: Engine, store: Storage, pid: int, tid: str, sid: int, numbe
         # 静态证据能证明文件和章节是否存在，无法证明运行时语义。
         item["rule"] = reason
         item["checks"] = [{**check, "observation": "UNKNOWN"} for check in checks]
-        transition(conn, current, result, reason, [item])
+        evidence = [item]
+        for attachment in sorted(json.loads(current.attachments or "[]"), key=lambda x: x["id"]):
+            evidence.append({"id": f"AP{attachment['id']}", "sha256": attachment["digest"],
+                             "rule": "申诉补证，需人工核验", "checks": []})
+        transition(conn, current, result, reason, evidence)
 
 
 def recover(engine: Engine, store: Storage) -> None:
@@ -201,7 +221,7 @@ def recover(engine: Engine, store: Storage) -> None:
             JOIN tasks t ON t.project_id=s.project_id AND t.task_id=s.task_id
             JOIN project_members m ON m.project_id=s.project_id AND m.user_id=s.actor_id
             WHERE r.verdict='QUEUED' AND r.created_at<:limit AND NOT s.withdrawn AND m.active
-              AND t.status='PENDING_REVIEW' AND t.task_version=s.task_version
+              AND t.status='PENDING_REVIEW' AND t.task_version=COALESCE(s.reopened_version,s.task_version)
             ORDER BY r.created_at LIMIT 5
         """), {"limit": now()-timedelta(minutes=2)}).all()
     for pid, tid, sid, number in rows:

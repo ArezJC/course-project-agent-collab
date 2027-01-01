@@ -5,7 +5,7 @@ import {Finished} from "@element-plus/icons-vue"
 import * as api from "./api"
 import {t} from "./ui"
 
-const props=defineProps<{project:api.Detail,tasks:api.Work[],csrf:string}>()
+const props=defineProps<{project:api.Detail,tasks:api.Work[],csrf:string,pendingChange?:boolean}>()
 const emit=defineEmits<{refresh:[],expired:[]}>()
 const project=props.project,base="/api/projects/"+project.id,url=base+"/acceptance-rounds"
 const ids=ref<number[]>([]),round=ref<api.Acceptance>(),busy=ref(false),error=ref(""),heads=ref<api.Refs>()
@@ -69,6 +69,21 @@ async function start(){
   }else await api.request(url,api.roundReceipt,command(body,props.csrf))
   if(!disposed)emit("refresh")
 }
+async function assess(){
+  const r=round.value
+  if(!r || !teacher.value || !project.supervision_model)return
+  const valid=()=>!disposed && round.value===r
+  const run=await api.supervise(base,{action:"ASSESS_ACCEPTANCE",model:project.supervision_model,
+    stage_version:r.stage_version,acceptance_round_id:r.acceptance_round_id},props.csrf,command,valid)
+  if(!run || !valid())return
+  const data=await api.request(url+"/"+r.acceptance_round_id,api.acceptance)
+  if(!valid())return
+  if(data.decision || data.acceptance_round_id!==r.acceptance_round_id || data.quality_review?.run_id!==run.run_id){
+    emit("refresh")
+    return
+  }
+  r.quality_review=data.quality_review
+}
 async function decide(){
   const r=round.value!
   const body={stage_version:r.stage_version,reason:reason.value,decision:returning.value?"RETURN_FOR_REWORK":"ARCHIVE",
@@ -85,8 +100,9 @@ async function decide(){
     <fieldset :disabled="busy">
       <div v-if="project.stage==='DEVELOPMENT'">
         <p>{{t("任务完成","Tasks done")}} {{done}} / {{tasks.length}} ·
-          {{ready?t("待组长发起验收","Ready for acceptance"):t("须全部通过审查","All tasks must pass review")}}</p>
-        <template v-if="ready && project.project_role==='LEADER'">
+          {{pendingChange?t("需求变更待决，暂缓验收","Resolve the pending change first"):
+            ready?t("待组长发起验收","Ready for acceptance"):t("须全部通过审查","All tasks must pass review")}}</p>
+        <template v-if="ready && !pendingChange && project.project_role==='LEADER'">
           <button v-if="source" @click="perform(readHeads)">
             {{t("核对默认分支","Check default branch")}}</button>
           <p v-if="source && heads">{{heads.default_branch}} · <code>{{heads.heads[heads.default_branch]}}</code></p>
@@ -105,6 +121,15 @@ async function decide(){
           <span v-if="round.coverage.gaps.length"> · {{t("未核实","Pending")}} {{round.coverage.gaps.join(" / ")}}</span></p>
         <p v-if="round.integration"><a :href="url+'/'+round.acceptance_round_id+'/download'" download>
           {{t("集成快照","Integration")}} · {{round.integration.branch}}</a> <code>{{round.integration.sha}}</code></p>
+        <button v-if="teacher && project.supervision_model && !round.quality_review" @click="perform(assess)">
+          {{t("DeepSeek 汇总本轮验收证据","DeepSeek evidence summary")}}</button>
+        <details v-if="round.quality_review" open>
+          <summary>{{t("质量审查建议，须教师逐项核验","Quality advice · teacher verification required")}} · #{{round.quality_review.run_id}}</summary>
+          <p v-for="f in round.quality_review.findings" :key="f.item_id+'-'+f.task_id">
+            <b>{{f.item_id}} · {{f.task_id}} · {{f.difference==='REPORT'?t("报告","Report"):pathLabel(f.difference)}}</b>
+            · #{{f.submission_id}} · {{f.evidence_ids.join(", ")}} — {{f.note}}
+          </p>
+        </details>
         <details v-for="task in round.tasks" :key="task.task_id">
           <summary>{{task.task_id}} v{{task.task_version}} · {{task.delivery}}
             <strong v-if="round.integration?.paths[task.task_id]">{{pathLabel(round.integration.paths[task.task_id])}}</strong></summary>

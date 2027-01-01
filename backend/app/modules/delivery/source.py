@@ -55,7 +55,7 @@ def binding(conn: Connection, p: RowMapping, access: Access | None) -> int:
         m["id"] == b.actor_id and m["role"] == "LEADER" for m in members(conn, p)
     ):
         raise HTTPException(409, "BINDING_CHANGED")
-    access.check(p.id, b.actor_id, b.repository)
+    access.check(p.id, b.actor_id, b.repository, b.platform)
     return b.version
 
 

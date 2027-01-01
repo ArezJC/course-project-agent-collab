@@ -5,9 +5,20 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteError
 
 MESSAGES = {
+    "PROPOSAL_PENDING": "已有待审选题，请等待教师处理",
+    "ALREADY_CLAIMED": "已领取过该命题",
+    "DEADLINE": "请核对项目截止时间",
+    "COURSE_CREATION_DENIED": "当前账号没有建课权限",
+    "CREDENTIAL_REQUIRED": "请先完成本地凭据初始化",
+    "ROLE_IN_USE": "账号仍有关联的教学或项目关系",
+    "ORG_IN_USE": "该资料仍在使用",
+    "ORG_INACTIVE": "归属不存在或已停用",
+    "DUPLICATE": "登录名或同级编码已存在",
     "ADMIN_REQUIRED": "仅限平台管理员",
     "ASSIST_DENIED": "请核对课程策略、任务责任与当前版本",
     "REVIEW_CHANGED": "审查轮次已变化或已处理，请刷新",
+    "INVALID_REVIEW": "请核对当前审查意见与检查项",
+    "CONTEXT_CHANGED": "当前授权或资料已变化，请刷新",
     "INVALID_REPORT": "请上传有效的 DOCX 或 PDF 报告（最大 10 MiB）",
     "INVALID_LOGIN": "账号或密码不正确", "LOGIN_REQUIRED": "请重新登录",
     "NOT_FOUND": "资源不存在或不可见", "CSRF_FAILED": "请刷新页面后重试",
@@ -24,6 +35,7 @@ MESSAGES = {
     "SENSITIVE_INPUT": "请去除可能的凭据",
     "INPUT_LIMIT": "请缩短模型输入",
     "MODEL_SCOPE": "真实模型授权范围或运行模式不匹配",
+    "CHANGE_PENDING": "请先确认或撤销待处理的需求变更",
     "PLAN_CHANGED": "成员、容量或期限已变化，请重新复核",
     "SRS_REQUIRED": "请先锁定包含验收条目的需求",
     "REPOSITORY_DENIED": "该关联未获授权或已过期",
@@ -54,10 +66,14 @@ MESSAGES = {
     "TASK_BLOCKED": "前置任务或接口约定尚未满足",
     "DEVELOPMENT_REQUIRED": "项目尚未进入开发阶段或已结束开发",
     "NO_CHANGE": "请先修改草案内容",
+    "NO_RISKS": "本次巡检未发现风险",
+    "WEEKLY_PENDING": "本周周报正在生成，请稍后查看",
+    "WEEKLY_EXISTS": "本周已有样例周报，请在文档中心查看",
 }
 
 
 def failure(request: Request, status: int, code: str) -> JSONResponse:
+    request.state.error_code = code
     return JSONResponse({"code": code, "message": MESSAGES.get(code, "请求未完成"),
                          "request_id": request.state.rid, "details": {}}, status_code=status)
 

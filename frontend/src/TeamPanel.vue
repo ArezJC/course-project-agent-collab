@@ -7,7 +7,7 @@ import DeliveryPanel from "./DeliveryPanel.vue"
 import * as api from "./api"
 import { t,statusLabel } from "./ui"
 
-const props=defineProps<{uid:number,project:api.OverviewData,csrf:string}>()
+const props=defineProps<{uid:number,project:api.OverviewData,csrf:string,pendingChange?:boolean}>()
 const emit=defineEmits<{refresh:[],expired:[]}>()
 const base="/api/projects/"+props.project.id,csrf=props.csrf
 const leader=props.project.project_role==="LEADER", teacher=props.project.project_role==="TEACHER"
@@ -95,7 +95,7 @@ watch(()=>props.project,refresh)
 
 <template>
   <AcceptancePanel v-if="project.actions.includes('VIEW_DELIVERY') && (development || !active || project.stage==='QA_ACCEPTANCE')"
-    :project="project" :tasks="tasks" :csrf="csrf" @expired="emit('expired')" @refresh="emit('refresh')"/>
+    :project="project" :pending-change="pendingChange" :tasks="tasks" :csrf="csrf" @expired="emit('expired')" @refresh="emit('refresh')"/>
   <section class="card team" :aria-busy="busy">
     <div class="bar">
       <h2><UserFilled/>{{t("团队协作","Team")}}</h2>

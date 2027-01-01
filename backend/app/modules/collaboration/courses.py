@@ -78,6 +78,8 @@ def create_router(engine: Engine) -> APIRouter:
         with transaction(engine, request, write=True) as (conn, user):
             if user.role != "TEACHER":
                 raise HTTPException(403, "TEACHER_REQUIRED")
+            if not user.can_create_course:
+                raise HTTPException(403, "COURSE_CREATION_DENIED")
             cmd = Command.of(request, user.id, "create-course", body.model_dump())
             if result := cmd.replay(conn):
                 return result

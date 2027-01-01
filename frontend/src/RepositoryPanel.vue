@@ -48,7 +48,7 @@ async function perform(fn:()=>Promise<void>){
   }
 }
 async function bind(){
-  const target={platform:"GITHUB",repository:view.value?.target}
+  const target={platform:view.value?.target_platform ?? "GITHUB",repository:view.value?.target}
   const etag=view.value?.binding?.resource_etag ?? "*"
   const csrf=props.csrf
   const grant=await api.request(url+"/authorizations",api.grant,{body:target,csrf})
@@ -92,8 +92,13 @@ onBeforeUnmount(()=>{disposed=true;clearTimeout(timer)})
     </p>
     <template v-if="view">
       <p v-if="view.binding"><span class="tag">{{t("只读","Read only")}}</span>
-        GitHub · {{view.binding.repository}} · v{{view.binding.version}} · {{view.binding.default_branch}}</p>
-      <p v-else>{{t("尚未绑定","Unbound")}} {{view.target}}</p>
+        {{view.binding.platform==="GITEE"?"Gitee":"GitHub"}} · {{view.binding.repository}} · v{{view.binding.version}} · {{view.binding.default_branch}}</p>
+      <p v-else>{{t("尚未绑定","Unbound")}} {{view.target_platform}} {{view.target}}</p>
+      <p v-if="view.binding?.pushes">
+        {{t("推送人已核验","Verified pushes")}} {{view.binding.pushes.verified}} ·
+        {{t("身份未知","Unverified")}} {{view.binding.pushes.unknown}}
+        <small>{{t("仅记录活动，不计分。","Activity only. No grading.")}}</small>
+      </p>
       <template v-if="view.target">
         <div class="actions">
           <ElButton v-if="!view.binding" type="primary" :loading="busy" @click="perform(bind)">

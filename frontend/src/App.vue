@@ -23,7 +23,7 @@ sessionChanges.onmessage=()=>{
   path(0)
   restore()
 }
-const page=computed(()=>create.value?t("创建项目","Create project"):detail.value?t("项目概览","Overview"):"")
+const page=computed(()=>create.value?t("课程选题","Course topics"):detail.value?t("项目概览","Overview"):"")
 const home=computed(()=>user.value?.user.role==="ADMIN"?t("平台管理","Administration"):t("课程与项目","Courses & projects"))
 
 function clear(){
@@ -231,7 +231,7 @@ async function start(){
         <small v-if="rid">{{t("请求编号","Request ID")}} {{rid}}</small>
         <button @click="open(route())">{{error==="denied"?home:t("重试","Retry")}}</button>
       </div>
-      <NewProject v-else-if="create" ref="form" :courses="courses" :selected="selected" :csrf="user.csrf_token"
+      <NewProject v-else-if="create" ref="form" :course="course!" :teacher="user.user.role==='TEACHER'" :csrf="user.csrf_token"
         @cancel="back" @created="open" @expired="clear" @denied="denied"/>
       <Overview ref="overview" v-else-if="detail" :demo="user.demo" :uid="user.user.id" :project="detail" :csrf="user.csrf_token"
         @refresh="open(detail.id,selected,true)" @expired="clear"/>

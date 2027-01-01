@@ -73,10 +73,14 @@ class Storage:
 
     def markdown(self, project: int, document: int, version: int, data: bytes) -> bytes:
         """按冻结版本和模板定位可重建副本，绝不覆盖交付证据。"""
-        if not 0 < len(data) <= MAX_BYTES:
+        return self.export(project, document, version, data, "md")
+
+    def export(self, project: int, document: int, version: int, data: bytes, fmt: str) -> bytes:
+        """各格式独立校验和重建，禁止客户端控制对象路径。"""
+        if fmt not in ("md", "docx") or not 0 < len(data) <= MAX_BYTES:
             raise StorageError
         digest = hashlib.sha256(data).hexdigest()
-        key = f"projects/{project}/exports/{document}/v{version}/template-1.md"
+        key = f"projects/{project}/exports/{document}/v{version}/template-1.{fmt}"
         try:
             return self._verified(key, len(data), digest)
         except EvidenceMismatch:

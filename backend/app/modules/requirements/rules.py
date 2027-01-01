@@ -19,12 +19,27 @@ def candidate(project, result) -> Draft:
     ])
 
 
+def attach(draft: Draft, origin: dict | None) -> Draft:
+    """课程条目只能由立项快照生成，编辑请求仍只允许原四项。"""
+    if origin:
+        draft.items.extend(Item(**entry, kind="ACCEPTANCE", related_ids=["F1", "N1"])
+                           for entry in origin["criteria"])
+    return draft
+
+
+def verify_origin(origin: dict | None, title: str, scope: str, criteria: dict) -> None:
+    actual = {k: v for k, v in criteria.items() if k.startswith("C")}
+    expected = {i["id"]: i["text"] for i in origin["criteria"]} if origin else {}
+    if actual != expected or (origin and (title != origin["title"] or scope != origin["requirements"])):
+        raise HTTPException(409, "INVALID_COVERAGE")
+
+
 def planner_check(draft: Draft, version: int, round_no: int) -> dict:
     """规划角色按服务端固定的必查集合复核，不接受客户端提供的意见。"""
     ids = [i.id for i in draft.items]
     if (draft.missing_questions or len(set(ids)) != len(ids)
             or not {"F1", "N1", "A1"}.issubset(ids)
-            or any((i.kind, i.related_ids) != SCHEMA[i.id] for i in draft.items)):
+            or any((i.kind, i.related_ids) != SCHEMA.get(i.id, SCHEMA["A1"]) for i in draft.items)):
         raise HTTPException(409, "INCOMPLETE_DRAFT")
     revise = "A2" not in ids
     findings = []
@@ -36,7 +51,8 @@ def planner_check(draft: Draft, version: int, round_no: int) -> dict:
             "draft_sha256": hashlib.sha256(content).hexdigest(),
             "checked_ids": ids, "verdict": "REVISE" if revise else "AGREE", "findings": findings,
             "summary": "需补充冲突分支的验收条件。" if revise else
-                       "功能、约束和两项验收的引用齐全。请人工核对规则与预期是否一致。"}
+                       ("功能、约束和课程标准的引用齐全。请逐条核对验收条件。" if len(ids) > 4 else
+                        "功能、约束和两项验收的引用齐全。请人工核对规则与预期是否一致。")}
 
 
 def review(draft, version, changes=None, feedback=None) -> tuple[dict, dict]:
@@ -46,13 +62,13 @@ def review(draft, version, changes=None, feedback=None) -> tuple[dict, dict]:
             if item.id in changes:
                 item.text = changes[item.id]
         if "A2" in changes and not any(i.id == "A2" for i in draft.items):
-            draft.items.append(Item(id="A2", kind="ACCEPTANCE", related_ids=["F1", "N1"],
+            draft.items.insert(3, Item(id="A2", kind="ACCEPTANCE", related_ids=["F1", "N1"],
                                     text=changes["A2"]))
         if draft.model_dump() == original:
             raise HTTPException(422, "NO_CHANGE")
     rounds = [planner_check(draft, version, 1)]
     if rounds[0]["verdict"] == "REVISE":
-        draft.items.append(Item(id="A2", kind="ACCEPTANCE", related_ids=["F1", "N1"],
+        draft.items.insert(3, Item(id="A2", kind="ACCEPTANCE", related_ids=["F1", "N1"],
                                 text="模拟两人同时提交，按 N1 分别核对另一方看到的提示与操作后的有效记录。"))
         rounds.append(planner_check(draft, version, 2))
     evidence = {"mode": "SAMPLE", "author": "req_analyst", "before": original,

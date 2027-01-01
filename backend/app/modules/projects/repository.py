@@ -1,4 +1,5 @@
 """项目可见性、成员及立项所需的数据操作。"""
+import json
 from datetime import UTC
 
 from fastapi import HTTPException
@@ -63,10 +64,21 @@ LOG_SELECT = """
 """
 
 
+def origin(conn, pid: int) -> dict | None:
+    """只取立项时的约束，绝不拼接其他提案或教师意见。"""
+    row = conn.execute(text("""
+        SELECT topic_id,proposal_id,version,snapshot FROM project_origins WHERE project_id=:p
+    """), {"p": pid}).mappings().first()
+    if row:
+        return {"kind": "TOPIC" if row.topic_id else "PROPOSAL",
+                "id": row.topic_id or row.proposal_id, "version": row.version, **json.loads(row.snapshot)}
+    return None
+
+
 def detail(conn, row) -> dict:
     logs = conn.execute(text(LOG_SELECT + " ORDER BY l.created_at DESC,l.id DESC LIMIT 5"),
                         {"pid": row.id}).mappings()
-    return {**row, "members": members(conn, row),
+    return {**row, "origin": origin(conn, row.id), "members": members(conn, row),
             "actions": ["VIEW_MEMBERS"], "requirement_version": None,
             "activity": [{"action": log.action, "created_at": log.created_at.replace(tzinfo=UTC)}
                          for log in logs]}

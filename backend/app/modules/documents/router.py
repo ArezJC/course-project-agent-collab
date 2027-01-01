@@ -4,7 +4,7 @@ from sqlalchemy import Engine
 
 from app.integrations.rustfs import Storage, StorageError
 from app.modules.auth import service as auth
-from app.modules.documents import repository
+from app.modules.documents import repository, word
 from app.modules.projects import repository as projects
 
 
@@ -17,7 +17,8 @@ def create_router(engine: Engine, storage: Storage | None) -> APIRouter:
             result = repository.documents(conn, project_id, document_id)
 
             def public(doc):
-                return {**doc, "created_at": doc.created_at.isoformat() + "Z",
+                return {**doc, "word_available": bool(storage and doc.kind in word.KINDS),
+                        "created_at": doc.created_at.isoformat() + "Z",
                         "is_current": bool(doc.is_current)}
 
             return public(result) if document_id is not None else [public(d) for d in result]
@@ -32,18 +33,23 @@ def create_router(engine: Engine, storage: Storage | None) -> APIRouter:
 
     @router.get("/api/projects/{project_id}/documents/{document_id}/download")
     def download(project_id: int, document_id: int, request: Request,
-                 format: str = Query("md", pattern="^md$")):
+                 format: str = Query("md", pattern="^(md|docx)$")):
         doc = read_documents(request, project_id, document_id)
-        data = doc["markdown"].encode()
+        if format == "docx" and (not storage or doc["kind"] not in word.KINDS):
+            raise HTTPException(422, "INVALID_INPUT")
+        data = word.render(doc["markdown"]) if format == "docx" else doc["markdown"].encode()
         if storage:
             try:
-                data = storage.markdown(project_id, document_id, doc["version"], data)
+                if format == "docx":
+                    data = storage.export(project_id, document_id, doc["version"], data, format)
+                else:
+                    data = storage.markdown(project_id, document_id, doc["version"], data)
             except StorageError:
                 raise HTTPException(503, "UNAVAILABLE") from None
-            if read_documents(request, project_id, document_id)["markdown"].encode() != data:
+            if read_documents(request, project_id, document_id)["markdown"] != doc["markdown"]:
                 raise HTTPException(409, "EVIDENCE_MISMATCH")
-        return Response(data, media_type="text/markdown", headers={
-            "Content-Disposition": f'attachment; filename="{doc["kind"]}-{document_id}-v{doc["version"]}.md"',
+        return Response(data, media_type=word.MIME if format == "docx" else "text/markdown", headers={
+            "Content-Disposition": f'attachment; filename="{doc["kind"]}-{document_id}-v{doc["version"]}.{format}"',
             "X-Content-Type-Options": "nosniff",
         })
 

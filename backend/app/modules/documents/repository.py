@@ -41,7 +41,7 @@ def documents(conn: Connection, pid: int, doc_id: int | None = None):
 
 
 def publish_review(conn: Connection, row: RowMapping, verdict: str, reason: str,
-                   evidence: list, teacher: int | None, at: datetime) -> int:
+                   evidence: list, teacher: int | None, at: datetime, run_id: int | None = None) -> int:
     """同一任务连续编号，规则待复核意见和教师决定分别保留。"""
     args = {"p": row.project_id, "t": row.task_id}
     revision = conn.scalar(text("""
@@ -49,15 +49,25 @@ def publish_review(conn: Connection, row: RowMapping, verdict: str, reason: str,
         WHERE project_id=:p AND kind='REVIEW' AND task_id=:t
     """), args)
     author = f"教师 #{teacher}" if teacher else "本地审查规则"
+    if run_id:
+        author = f"质量审查建议 · 运行 #{run_id}"
     refs = "、".join(item["id"] for item in evidence)
     md = (f"# {row.task_id} 审查报告 v{revision}\n\n"
           f"提交 #{row.id}（v{row.version_no}） · 第 {row.round_no} 轮 · {author}\n\n"
           f"结论：{verdict}\n\n{reason}\n\n证据：{refs}\n\nSHA-256：{row.sha256}\n")
+    for item in evidence:
+        if advice := item.get("advice"):
+            unit = "段" if item.get("unit") == "paragraph" else "页"
+            md += f"\n## 质量审查建议 · 运行 #{advice['run_id']}\n"
+            for finding in advice["findings"]:
+                md += (f"\n- {finding['check_id']} · {finding['observation']} · "
+                       f"{finding['section']}（第 {finding['position']} {unit}）\n"
+                       f"  {finding['reason']}\n  {finding['suggestion']}\n")
     return conn.execute(text("""
         INSERT INTO documents(project_id,kind,version,plan_version,markdown,created_at,
-            source_ref,revision,task_id,submission_id,issuer_id)
-        SELECT :p,'REVIEW',v.requirement_version,t.plan_version,:md,:at,:ref,:rev,:t,:s,:u
+            source_ref,revision,task_id,submission_id,issuer_id,run_id)
+        SELECT :p,'REVIEW',v.requirement_version,t.plan_version,:md,:at,:ref,:rev,:t,:s,:u,:rid
         FROM tasks t JOIN plan_versions v ON v.project_id=t.project_id AND v.version=t.plan_version
         WHERE t.project_id=:p AND t.task_id=:t
-    """), {**args, "md": md, "at": at, "ref": f"{row.id}/{row.round_no}/{verdict}",
-           "rev": revision, "s": row.id, "u": teacher}).lastrowid
+    """), {**args, "md": md, "at": at, "ref": f"review/{run_id}" if run_id else f"{row.id}/{row.round_no}/{verdict}",
+           "rev": revision, "s": row.id, "u": teacher, "rid": run_id}).lastrowid

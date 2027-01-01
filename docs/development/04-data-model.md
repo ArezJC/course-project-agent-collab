@@ -1,6 +1,6 @@
 # 《基于角色分工的课程项目智能体协作系统设计与实现》数据库设计说明书
 
-**H2.3 目标设计** · [CR-011](./00-decisions.md#cr-011)。功能、用例与示例均按计划描述，需在实现阶段验证。
+**H2.3 目标设计** · [CR-011](./00-decisions.md#cr-011) · [CR-014 选题修订](./00-decisions.md#cr-014)。功能、用例与示例均按计划描述，需在实现阶段验证。
 
 ## Entities
 
@@ -16,6 +16,12 @@ erDiagram
   users o|--o{ admin_audit_events : acts
   agent_config_versions ||--o{ run_agent_configs : pins
   agent_runs ||--|{ run_agent_configs : captures
+  courses ||--o{ course_topics : publishes
+  courses ||--o{ topic_proposals : receives
+  users ||--o{ topic_proposals : submits
+  projects ||--o| project_origins : records
+  course_topics o|--o{ project_origins : selected
+  topic_proposals o|--o| project_origins : approved
   projects ||--o{ requirement_versions : owns
   requirement_versions ||--|{ requirement_items : includes
   requirement_items ||--o{ task_requirements : traced
@@ -32,6 +38,10 @@ erDiagram
   agent_runs ||--o| workflow_gates : proposes
   projects ||--o{ documents : publishes
 ~~~
+
+### P1 立项来源
+
+课程命题与自拟提案分别按版本保存。新项目必须有一个来源快照，关联同课命题版本或已批准的提案版本，二者互斥。命题可复用，批准的提案只能产生一个项目。旧项目允许无来源，保留原始需求，不补造审核记录。快照内的验收标准按稳定编号关联后续需求和交付证据。详见[物理设计](./13-physical-model.md)。
 
 ## Integrity
 

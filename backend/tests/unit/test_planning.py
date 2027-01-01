@@ -1,8 +1,13 @@
 from datetime import date
+
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
+
+from app.agents import planning
 from app.modules.planning.rules import issues, propose, recommend, review
 from app.modules.planning.schemas import Edge, Plan
+from app.modules.requirements.changes import update_prompt
 
 DAY = date(2026, 12, 28)
 SOURCE = {"title": "实验室预约", "scope": "测试", "constraint": "唯一",
@@ -44,3 +49,39 @@ def test_reverse_batches():
         t.checks[1].item_id = "A1"
     _, proof, errors = propose(SOURCE, PEOPLE, DAY, 2, plan)
     assert errors == ["MISSING A2"] and proof["rounds"][0]["verdict"] == "REVISE"
+
+
+def test_edited_plan_requires_all_review_batches():
+    draft, _, errors = propose(SOURCE, PEOPLE, DAY, 1, None)
+    assert not errors
+    context = {"source": SOURCE, "team": PEOPLE, "version": 2, "today": DAY.isoformat(),
+               "edit": draft.model_dump()}
+    batches = []
+
+    def check_batch(step, prompt, data, schema, check):
+        assert step.name == "check" and step.role == "req_analyst"
+        assert data["plan"] == context["edit"] and data["candidate_version"] == 2
+        batches.append(data["assigned_ids"])
+        answer = schema(checked_ids=data["assigned_ids"], verdict="AGREE", summary="核对本批检查")
+        check(answer)
+        return answer
+
+    result = planning.execute(check_batch, context)
+    assert not result["errors"] and result["draft"] == context["edit"]
+    assert [len(batch) for batch in batches] == [8, 8, 5]
+    assert [key for batch in batches for key in batch] == list(SOURCE["criteria"])
+    proof = result["review"]
+    planning.validate(draft, SOURCE, 2, proof)
+    first, second, third = proof["opinions"][0]
+    for invalid in ([first, third], [first, first, third], [second, first, third]):
+        with pytest.raises(ValueError):
+            planning.validate(draft, SOURCE, 2, {**proof, "opinions": [invalid]})
+
+
+def test_prompt_limit_preserves_entire_check():
+    original = "核对 1 次成功、19 次冲突和数据库唯一记录"
+    prompt = "请" * (500 - len(original) - len("\n界面提示："))
+    assert update_prompt(original, "冲突", prompt) == original + "\n界面提示：" + prompt
+    with pytest.raises(HTTPException) as error:
+        update_prompt(original + "。", "冲突", prompt)
+    assert (error.value.status_code, error.value.detail) == (422, "INPUT_LIMIT")

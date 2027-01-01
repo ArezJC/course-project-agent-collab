@@ -87,6 +87,10 @@ async function submit(){
         <p>{{item.answer}}</p>
       </li>
     </ol>
+    <p v-if="run?.progress?.round" role="status">
+      {{t("复核轮次","Review round")}} {{run.progress.round}} ·
+      {{t("已核验批次","Verified batches")}} {{run.progress.checked}} / {{run.progress.batches}}
+    </p>
     <ul v-if="run?.attempts?.length" class="attempts">
       <li v-for="a in run.attempts" :key="a.attempt_no">
         {{a.role_code==="req_analyst"?t("需求分析","Analysis"):t("架构复核","Review")}} ·

@@ -11,10 +11,12 @@ from app.modules.projects.repository import project
 from app.modules.snapshots.bindings import Access, current, member_version
 
 
-def load(conn: Connection, pid: int, tid: str) -> RowMapping:
+def load(conn: Connection, pid: int, tid: str, *, historical: bool = False) -> RowMapping:
     row = conn.execute(text("""
-        SELECT * FROM tasks WHERE project_id=:p AND task_id=:t FOR SHARE
-    """), {"p": pid, "t": tid}).mappings().first()
+        SELECT * FROM tasks WHERE project_id=:p AND task_id=:t
+            AND (:history OR plan_version=(SELECT MAX(version) FROM plan_versions WHERE project_id=:p))
+            FOR SHARE
+    """), {"p": pid, "t": tid, "history": historical}).mappings().first()
     if not row or row.task_id != tid:
         raise HTTPException(404, "NOT_FOUND")
     return row
@@ -46,7 +48,8 @@ def view(conn: Connection, task: RowMapping) -> dict:
     deps = dependencies(conn, task)
     checks = conn.execute(text("""
         SELECT item_id,check_id,check_text,contribution FROM task_requirements
-        WHERE project_id=:p AND task_id=:t ORDER BY check_id
+            WHERE requirement_version=(SELECT MAX(version) FROM requirement_versions WHERE project_id=:p)
+            AND project_id=:p AND task_id=:t ORDER BY check_id
     """), {"p": task.project_id, "t": task.task_id}).mappings()
     return {**{key: task[key] for key in ("task_id", "title", "status", "hours", "task_type",
                                          "assignee_id", "delivery", "task_version", "start_sha",
@@ -87,13 +90,17 @@ def assign(conn: Connection, request: Request, p: RowMapping, uid: int, tid: str
     if pending:
         args = {"p": p.id, "t": tid, "v": task.task_version}
         sid = conn.scalar(text("""
-            SELECT id FROM submissions WHERE project_id=:p AND task_id=:t AND task_version=:v
+            SELECT id FROM submissions WHERE project_id=:p AND task_id=:t AND COALESCE(reopened_version,task_version)=:v
             AND withdrawn=0 FOR UPDATE
         """), args)
         if not sid:
             raise HTTPException(409, "TASK_STATE")
         conn.execute(text("UPDATE submissions SET withdrawn=1 WHERE id=:id"), {"id": sid})
         event(conn, uid, "SUBMISSION_WITHDRAWN", pid=p.id, task_id=tid, submission_id=sid)
+    conn.execute(text("""
+        UPDATE appeals a JOIN submissions s ON s.id=a.submission_id
+        SET a.status='SUPERSEDED' WHERE s.project_id=:p AND s.task_id=:t AND a.status='PENDING'
+    """), {"p": p.id, "t": tid})
     status = "TODO" if pending or task.status == "IN_PROGRESS" else task.status
     conn.execute(text("""
         UPDATE tasks SET assignee_id=:a,status=:s,task_version=task_version+1,
@@ -131,6 +138,7 @@ def start(engine: Engine, request: Request, pid: int, tid: str, body: Start,
             if task.task_type == "SOURCE":
                 binding = current(conn, pid)
                 if (not access or not binding or binding.revoked or access.project != pid
+                        or access.platform != binding.platform
                         or access.actor != binding.actor_id or access.source.repository != binding.repository
                         or not any(m["id"] == binding.actor_id and m["role"] == "LEADER"
                                    for m in projects_team(conn, p))):

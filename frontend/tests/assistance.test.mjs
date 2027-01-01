@@ -58,3 +58,35 @@ test("有效的完整参考在策略降级时立即隐藏",async ctx=>{
   props.project.assistance_policy="SCAFFOLD_ONLY"
   assert.equal(view.hint.value,undefined)
 })
+
+for(const mode of ["有效","撤权","错项"]){
+  test("真实模式的私有整改仅接收选中项 · "+mode,async ctx=>{
+    const {view,props,fetch,started,reply}=setup(ctx)
+    props.project.delivery_model="deepseek-flash"
+    props.task.status="REJECTED"
+    const row={actor_id:2,submission_id:9,review_round:1,review_status:"FAIL",
+      evidence:[{advice:{findings:[{check_id:"T1-C2",reason:"不外传的客户端正文"}]}}]}
+    fetch.mock.mockImplementation(async(_,options)=>{
+      if(options.method==="POST"){
+        const body=JSON.parse(options.body)
+        assert.equal(body.check_id,"T1-C2")
+        assert.equal(body.submission_id,9)
+        assert.equal(options.body.includes("客户端正文"),false)
+        return Response.json({run_id:3,mode:"REAL",status:"QUEUED"})
+      }
+      started.resolve()
+      await reply.promise
+      return Response.json({run_id:3,status:"SUCCEEDED",mode:"REAL",error_code:null,level:"FULL",action:"ASSIST",
+        result:{check_id:mode==="错项"?"T1-C1":"T1-C2",reference:"参考",explanation:"说明",verification:"验证"}})
+    })
+    await view.remediate(row,"T1-C1")
+    assert.equal(fetch.mock.callCount(),0)
+    const pending=view.remediate(row,"T1-C2")
+    await started.promise
+    if(mode==="撤权")props.project.assistance_policy="OFF"
+    reply.resolve()
+    if(mode==="错项")await assert.rejects(pending,/INVALID_RESPONSE/)
+    else await pending
+    assert.equal(view.hint.value?.reference,mode==="有效"?"参考":undefined)
+  })
+}

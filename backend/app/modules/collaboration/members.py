@@ -2,9 +2,9 @@
 from fastapi import HTTPException, Request
 from sqlalchemy import Connection, RowMapping, text
 
-from app.agents import runtime
 from app.common.clock import now
 from app.common.commands import Command, condition, event
+from app.integrations.llm import metering
 from app.modules.collaboration.schemas import Transfer
 from app.modules.projects import repository as projects
 from app.modules.snapshots import bindings
@@ -44,13 +44,13 @@ def cancel(conn: Connection, pid: int, uid: int, actor: int) -> None:
     conn.execute(text("DELETE FROM repository_grants WHERE project_id=:p AND actor_id=:u"), args)
     row = bindings.current(conn, pid)
     if row and not row.revoked and row.actor_id == uid:
-        bindings.change(conn, pid, uid, row.repository, row.default_branch, revoke=True)
+        bindings.change(conn, pid, uid, row.repository, row.default_branch, platform=row.platform, revoke=True)
         event(conn, actor, "BINDING_REVOKED", pid=pid, user_id=uid, version=row.version)
     for run_id in conn.scalars(text("""
         SELECT id FROM agent_runs WHERE project_id=:p AND actor_id=:u
         AND mode='REAL' AND status IN ('RUNNING','QUEUED') FOR UPDATE
     """), args).all():
-        runtime.fail(conn, run_id, "CONTEXT_CHANGED")
+        metering.fail(conn, run_id, "CONTEXT_CHANGED")
         event(conn, actor, "RUN_CANCELLED", pid=pid, run_id=run_id)
 
 
@@ -84,7 +84,9 @@ def edit(conn: Connection, request: Request, user: RowMapping, pid: int, uid: in
         if not exists or old.role == "LEADER":
             raise HTTPException(409, "TRANSFER_REQUIRED")
         if conn.scalar(text("""
-            SELECT COUNT(*) FROM tasks WHERE project_id=:p AND assignee_id=:u AND status<>'DONE'
+            SELECT COUNT(*) FROM tasks WHERE project_id=:p
+            AND plan_version=(SELECT MAX(version) FROM plan_versions WHERE project_id=:p)
+            AND assignee_id=:u AND status<>'DONE'
         """), {"p": pid, "u": uid}):
             raise HTTPException(409, "TASKS_REMAIN")
         remove(conn, pid, uid, user.id)

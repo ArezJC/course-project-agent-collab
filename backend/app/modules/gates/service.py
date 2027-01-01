@@ -10,6 +10,7 @@ from app.common.clock import now
 from app.integrations.llm.metering import ModelStop
 from app.modules.planning import repository as plans
 from app.modules.planning import service as plan_service
+from app.modules.projects.repository import origin
 from app.modules.requirements import rules as srs
 from app.modules.requirements.schemas import Draft
 
@@ -67,7 +68,7 @@ def publish(conn, project, rid, result, prior=None, changes=None) -> None:
                 UPDATE workflow_gates SET status='SUPERSEDED' WHERE project_id=:pid AND id=:gid
             """), {"pid": project.id, "gid": prior["gate_id"]})
     else:
-        draft = srs.candidate(project, result)
+        draft = srs.attach(srs.candidate(project, result), origin(conn, project.id))
         version, feedback = 1, None
     draft, evidence = srs.review(draft, version, changes, feedback)
     store(conn, project, rid, version, draft, evidence)
@@ -85,6 +86,8 @@ def store(conn, project, rid, version, draft, evidence) -> None:
 def freeze(conn, gate, params, mode) -> None:
     try:
         draft = Draft.model_validate_json(gate.draft)
+        srs.verify_origin(origin(conn, params["pid"]), draft.title, draft.scope,
+                          {i.id: i.text for i in draft.items if i.kind == "ACCEPTANCE"})
         validate = model_srs.validate if mode == "REAL" else srs.validate_review
         validate(draft, gate.draft_version, json.loads(gate.review))
     except (ModelStop, ValidationError, KeyError, AttributeError, TypeError) as exc:

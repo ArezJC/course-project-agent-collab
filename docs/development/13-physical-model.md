@@ -5,6 +5,9 @@
 | 实体 | 关键数据 | 约束与查询路径 |
 | --- | --- | --- |
 | users、courses、course_enrollments、project_members | 技能、周容量、课程时区、资格、组内身份、版本 | 建立主键与活动组长唯一约束。按用户查有效关系 |
+| course_topics | 课程、命题号、版本、题目、要求、截止时间、标准清单、发布人和时间 | 同课同题版本唯一，只允许领取当前有效版 |
+| topic_proposals | 课程、申请人、提案号、版本、题目与要求、期限、标准、状态、审核人、意见与时间 | 同提案版本唯一，同课程同申请人最多一个待审版本，保留每轮意见 |
+| project_origins | 项目、课程、来源类型、命题或提案版本引用、立项时的要求与标准快照 | 项目唯一，来源互斥，同课外键约束，批准提案引用唯一，命题引用可重复 |
 | leadership_transfers | 项目、原组长、拟任者、发起者、决定时间、状态与原因 | 每个项目最多一个待接受请求。完成时核对原身份与成员资格 |
 | projects、course_agent_policies | 阶段、阶段版本、当前需求和计划引用、策略与版本 | 按课程查项目，每课一个有效策略，未建时 OFF、版本 0 |
 | agent_runs | project_id、发起人、角色、输入及前序运行、候选引用、配置版本、模式、状态、步骤、分批结果、仲裁理由、租约 | 项目和角色按时间倒序，状态与租约供领取，正式结果按运行唯一 |
@@ -21,6 +24,12 @@
 | model_budgets、model_attempts | 额度范围、周期、上限、已用与预留。尝试记录执行角色、模型、计量、估费、状态、耗时 | 范围和周期唯一。运行内尝试号唯一，状态条件更新防重结 |
 | collaboration_logs、command_receipts | 项目、动作、主体类型、主体标识、前后版本和变更摘要。回执含作用域、操作者、键、摘要和结果引用 | 按时间及主键回放。回执按作用域、操作者和键唯一。browser_sessions 管理会话 |
 
+### 0012_topics · 本机迁移
+
+[迁移](../../backend/migrations/versions/0012_topics.py)从 0011 追加三表。来源用同课复合外键，topic_id 与 proposal_id 恰有一个非空。命题按课程、命题号与申请人防重，重发新版也不重复建组。提案通过可空生成列 pending 保证每名学生每课只有一个待审版本。立项快照内 C1～C32 的编号在项目内固定，沿 requirement_items、task_requirements、acceptance_rounds 反查。操作记录和回执复用 team_events、team_receipts。
+
+旧项目不回填。降级会移除三表，只在无选题数据的隔离旧库验证可逆结构。已有业务数据按[停写备份和恢复](./local-development.md#stage-7)操作，不能用降级代替恢复。
+
 ## 平台后台字典（P1）
 
 | 实体 | 关键字段与约束 |
@@ -30,6 +39,7 @@
 | agent_config_versions、agent_config_heads | 配置按 (role_code, version) 唯一，含说明版本、模型、输入输出上限、超时、发布人和时间。每角色一条当前指针，以复合外键指向同角色版本。历史不可覆盖 |
 | agent_runs、run_agent_configs | 运行保留发起人授权版本，系统任务另标来源。映射按 (run_id, role_code) 唯一，复合外键引用角色版本，重试及复核沿用原映射 |
 | admin_audit_events | id、occurred_at、actor_id、action、target_type、target_id、request_id、result、reason_code、before_version、after_version。仅追加。按请求编号或时间与 id 检索，未认证时主体可空 |
+| system_faults | 按请求编号和时间记录组件、级别和错误码，仅保存可公开的技术故障摘要 |
 | admin_command_receipts | 按管理员、动作和请求键唯一，保存规范化摘要及对象或版本引用。独立于步骤 0 的立项回执，无课程外键 |
 
 新增迁移按基础资料、账号扩展、审计与回执、配置及运行引用顺序实施。既有账号保留身份和启停状态，授权与记录版本从 1 起，原教师保留建课权。归属依据可信资料回填，既有运行只关联可核实的配置，缺失标未知。首版指针来自已批准的部署配置。升级切换时清理旧会话并排空旧作业，防止用新版本补写历史。

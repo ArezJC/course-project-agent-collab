@@ -31,3 +31,15 @@ test("上传保留浏览器生成的 multipart 边界、请求键和 CSRF",async
   })
   await api.request("/api/projects/1/tasks/T4/submissions",api.submitted,{body,key:"submit",csrf:"test"})
 })
+test("报告审查必须逐项对应检查编号和原件位置",()=>{
+  const r={submission_id:2,version_no:1,actor_id:2,review_round:1,review_status:"INCONCLUSIVE",
+    reason:"待复核",format:"docx",sha256:"a".repeat(64),sha:null,branch:null,withdrawn:false,comparison:null}
+  const f={check_id:"T4-C1",section:"数据核验",position:4,observation:"UNKNOWN",reason:"缺编号",suggestion:"回读"}
+  const check=findings=>api.history({job:null,rounds:[{...r,evidence:[{id:"E2",rule:"核对",
+    checks:[{item_id:"A1",check_id:"T4-C1",check_text:"编号",observation:"UNKNOWN"}],
+    unit:"paragraph",locations:{"数据核验":4},advice:{run_id:7,findings}}]}]})
+  assert.ok(check([f]))
+  for(const bad of [[],[f,f],[{...f,position:3}],[{...f,check_id:"T4-C2"}],[{...f,observation:"PASS"}]]){
+    assert.equal(check(bad),false)
+  }
+})

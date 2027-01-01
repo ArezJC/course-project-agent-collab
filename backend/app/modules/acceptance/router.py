@@ -11,6 +11,7 @@ from app.modules.acceptance import capture, evidence, service
 from app.modules.auth.service import transaction
 from app.modules.delivery.review import original
 from app.modules.planning.rules import fingerprint
+from app.modules.progress import supervision
 from app.modules.projects.repository import leader_project, project
 from app.modules.snapshots import jobs
 from app.modules.snapshots.bindings import Access
@@ -31,8 +32,11 @@ def create_router(engine: Engine, store: Storage, access: Access | None) -> APIR
     @router.get("/{rid}")
     def detail(pid: int, rid: int, request: Request):
         with transaction(engine, request) as (conn, user):
-            project(conn, user, pid)
-            return service.detail(service.load(conn, pid, rid))
+            p = project(conn, user, pid)
+            result = service.detail(service.load(conn, pid, rid))
+            if model := supervision.latest(conn, p, rid):
+                result["quality_review"] = model
+            return result
 
     @router.get("/{rid}/download")
     def download(pid: int, rid: int, request: Request):

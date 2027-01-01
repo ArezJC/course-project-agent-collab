@@ -17,12 +17,15 @@ const views=computed(()=>[
 ])
 const tab=ref(-1),busy=ref(false),failed=ref(false),rid=ref(""),cutoff=ref(""),selected=ref<number>()
 const scan=ref<api.Scan>(),stats=ref<api.Stats>(),entries=ref<api.Entry[]>([])
+const modelError=ref("")
 const next=api.latestOnly()
 let command=api.formCommand()
 const date=(v:string)=>new Date(v).toLocaleString(language.value)
 const person=(id:number|null)=>id?props.project.members.find(m=>m.id===id)?.display_name??"#"+id:t("待分配","Unassigned")
 const riskName=(k:api.Risk["kind"])=>({DUE:t("临期","Due soon"),BLOCKED:t("阻塞","Blocked"),OVERDUE:t("逾期","Overdue")})[k]
 const titles=computed<Record<string,string>>(()=>({
+  APPEALED:t("提交申诉","Appealed"),APPEAL_ACCEPTED:t("受理申诉","Appeal accepted"),
+  APPEAL_REJECTED:t("拒绝受理","Appeal declined"),REQUIREMENT_CHANGED:t("需求换版","Requirements updated"),
   START_QA:t("发起验收","Acceptance started"),TASK_REOPENED:t("重开任务","Reopened"),
   RETURN_FOR_REWORK:t("退回整改","Returned"),ARCHIVE:t("归档项目","Archived"),
   TASK_DISPATCHED:t("派发任务","Task dispatched"),TASK_STARTED:t("开始任务","Task started"),
@@ -30,6 +33,7 @@ const titles=computed<Record<string,string>>(()=>({
   SUBMITTED:t("提交送审","Submitted"),RULE_REVIEW:t("规则审查","Rule review"),
   TEACHER_REVIEW:t("教师复核","Teacher review"),ASSIST_DELIVERED:t("已收到辅助","Assistance delivered"),
   RISK_OPEN:t("发现风险","Risk opened"),RISK_CHANGE:t("风险变化","Risk changed"),RISK_CLOSE:t("解除风险","Risk resolved"),
+  EXPLAIN_RISKS:t("解释风险","Risk analysis"),ASSESS_ACCEPTANCE:t("验收证据汇总","Evidence summary"),
   INSPECTED:t("教师巡检","Inspection"),WEEKLY_BRIEF:t("周报运行","Weekly brief"),
   DOCUMENT_PUBLISHED:t("发布文档","Published"),SRS_ACCEPTED:t("确认需求","Requirements confirmed"),
   PLAN_ACCEPTED:t("确认规划","Plan confirmed"),PROJECT_CREATED:t("立项","Project created"),
@@ -73,16 +77,32 @@ function details(entry:api.Entry){
   }
   return lines
 }
-async function open(index:number,id?:number,action?:"inspect"|"brief"){
+async function open(index:number,id?:number,action?:"inspect"|"brief"|"explain"){
   const fresh=next()
   tab.value=index
   selected.value=id
   failed.value=false
+  modelError.value=""
   scan.value=stats.value=undefined
   entries.value=[]
   busy.value=index>=0 && index<3
   try{
-    if(action==="brief"){
+    if((action==="explain" || action==="brief") && props.project.supervision_model){
+      try{
+        const response=await api.supervise(path,{action:action==="brief"?"WEEKLY_BRIEF":"EXPLAIN_RISKS",
+          stage_version:props.project.stage_version,model:props.project.supervision_model},props.csrf,command,fresh)
+        if(!fresh() || !response)return
+        command=api.formCommand()
+        if(response.document_id){await open(3,response.document_id);return}
+      }catch(e){
+        if(!fresh())return
+        if(e instanceof api.ApiError && [401,403,404].includes(e.status))throw e
+        command=api.formCommand()
+        if(!(e instanceof api.ApiError && e.message==="NO_RISKS")){
+          modelError.value=e instanceof api.ApiError?e.message:"REQUEST_FAILED"
+        }
+      }
+    }else if(action==="brief"){
       const result=await api.request(path+"/agent-runs",api.brief,command({action:"WEEKLY_BRIEF"},props.csrf))
       if(fresh()){ command=api.formCommand(); await open(3,result.document_id) }
       return
@@ -133,8 +153,10 @@ onBeforeUnmount(()=>next())
     <div v-if="tab===0 && project.stage==='DEVELOPMENT'" class="toolbar">
       <button v-if="project.project_role==='TEACHER'" class="active" :disabled="busy" @click="open(0,undefined,'inspect')">
         {{t("立即巡检","Inspect now")}}</button>
+      <button v-if="project.supervision_model" :disabled="busy" @click="open(0,undefined,'explain')">
+        {{t("DeepSeek 解释风险并按需咨询规划","DeepSeek risk review and planning advice")}}</button>
       <button v-if="project.project_role!=='MEMBER'" :disabled="busy" @click="open(0,undefined,'brief')">
-        {{t("生成或查看本周周报","Create or open this week’s brief")}}</button>
+        {{project.supervision_model?'DeepSeek · ':''}}{{t("生成或查看本周周报","Create or open this week’s brief")}}</button>
     </div>
     <form v-if="tab===1 || tab===2" class="toolbar" @submit.prevent="open(tab)">
       <label>{{t("截止时点（本地时间）","As of (local time)")}}
@@ -146,6 +168,8 @@ onBeforeUnmount(()=>next())
     <p v-if="failed" role="alert">{{t("操作失败，请核对时间和访问权限后重试。","Check time and access, then retry.")}} <small>{{rid}}</small></p>
     <p v-else-if="busy" role="status">{{t("正在读取…","Loading…")}}</p>
     <template v-else-if="tab===0 && scan">
+      <p v-if="modelError" role="alert">{{t("模型操作未完成，仍可查看规则结果","Model unavailable. Rule results remain visible.")}} · {{modelError}}</p>
+      <p v-if="scan.supervision">{{t("模型建议仅供参考，改派由组长确认","Advice only. The leader decides reassignments.")}} · #{{scan.supervision.run_id}}</p>
       <p v-if="scan.failed_at" role="alert">{{t("上次巡检失败，以下为旧结果","Last scan failed. Previous results shown.")}} · {{date(scan.failed_at)}}</p>
       <p v-if="scan.checked_at">{{t("最近巡检","Last checked")}} {{date(scan.checked_at)}} · {{t("本地规则样例，每 30 分钟巡检","Local rules, every 30 minutes")}}</p>
       <p v-else-if="!scan.failed_at">{{t("尚未巡检，进入开发阶段后开始检查。","Not inspected yet. Scans start in development.")}}</p>
@@ -157,6 +181,10 @@ onBeforeUnmount(()=>next())
           <template v-if="r.facts.blocked_by.length"> · {{t("前置","Blocked by")}} {{r.facts.blocked_by.join(", ")}}</template>
         </small>
         <p>{{r.advice??t("解释不可用，请核对任务事实。","Explanation unavailable. Check the task.")}}</p>
+        <template v-if="scan.supervision">
+          <p><b>{{t("督导意见","Supervisor")}}</b> · {{scan.supervision.explanations.find(e=>e.risk_id===r.id)?.advice}}</p>
+          <p v-if="r.kind==='BLOCKED'"><b>{{t("规划咨询","Planner")}}</b> · {{scan.supervision.consultations?.find(e=>e.risk_id===r.id)?.advice}}</p>
+        </template>
       </article>
     </template>
     <template v-else-if="tab===1 && stats">

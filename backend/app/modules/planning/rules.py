@@ -1,7 +1,7 @@
 """本地规则规划与反向复核。角色只返回候选与证据，不直接创建任务。"""
 import hashlib
 import json
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from graphlib import CycleError, TopologicalSorter
 
 from app.modules.planning.schemas import Check, Edge, Plan, Task
@@ -35,8 +35,17 @@ def local_check(task_id, index, title, skill, item_id, body) -> Check:
                  contribution=f"{title}对 {item_id} 的贡献：{proof}")
 
 
+def last_day(source: dict) -> date:
+    """当前任务按 UTC 日末到期，不把课程截止时间向后取整。"""
+    if "deadline" not in source:
+        return date.max
+    end = datetime.fromisoformat(source["deadline"]).astimezone(UTC)
+    return end.date() - timedelta(days=int(end.time() < time(23, 59, 59)))
+
+
 def generate(source: dict, people: list[dict], today: date) -> Plan:
     due = date.fromisoformat(week(today)) + timedelta(days=11)
+    due = min(due, last_day(source))
     remaining = {m["id"]: m["capacity"] for m in people}
     booking = "预约" in source["title"] + source["scope"]
     contract = "reservation-v1" if booking else "record-v1"
@@ -76,7 +85,7 @@ def issues(plan: Plan, source: dict, people: list[dict], today: date) -> list[st
             errors.append(f"{t.id} {code}")
         try:
             day = date.fromisoformat(t.due_at)
-            if day < today or day.year < 1000:
+            if day < today or day.year < 1000 or day > last_day(source):
                 fail("DEADLINE")
             if t.assignee_id is not None:
                 key = (t.assignee_id, week(day))
@@ -100,7 +109,8 @@ def issues(plan: Plan, source: dict, people: list[dict], today: date) -> list[st
         seen = set()
         for check in t.checks:
             if (not check.id.startswith(t.id + "-") or check.id in seen or
-                    check.item_id not in source["criteria"]):
+                    check.item_id not in source["criteria"]
+                    or (check.item_id.startswith("C") and source["criteria"][check.item_id] not in check.text)):
                 fail("CHECK " + check.id)
             seen.add(check.id)
     try:

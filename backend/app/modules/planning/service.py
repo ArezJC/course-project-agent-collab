@@ -6,13 +6,15 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import text
 
-from app.agents.versions import freeze
+from app.agents import planning as model_plan
+from app.agents.versions import freeze, pin
 from app.common.clock import now
 from app.common.idempotency import command_hash
 from app.modules.planning import rules as planning
 from app.modules.planning.repository import latest, source, team
 from app.modules.planning.schemas import GeneratePlan, Plan
 from app.modules.projects.repository import leader_project
+from app.modules.requirements import repository as requirements
 
 
 def view(conn, project) -> dict | None:
@@ -26,7 +28,7 @@ def view(conn, project) -> dict | None:
         return None
     if current and current["gate_status"] == "ACCEPTED":
         docs = conn.execute(text("""
-            SELECT id,kind FROM documents WHERE project_id=:p AND kind IN ('ARCHITECTURE','WBS')
+            SELECT id,kind FROM documents WHERE project_id=:p AND kind IN ('ARCHITECTURE','WBS') AND plan_version=(SELECT MAX(version) FROM plan_versions WHERE project_id=:p)
             ORDER BY id
         """), {"p": pid}).mappings().all()
         return {"published": current["result"]["draft"], "version": current["input_revision"],
@@ -40,51 +42,69 @@ def audit(conn, params, action) -> None:
     """), {**params, "event": action})
 
 
-def submit(conn, user, pid: int, body: GeneratePlan, key: str | None) -> dict:
+def submit(conn, user, pid: int, body: GeneratePlan, key: str | None, cfg, enqueue) -> dict:
     """先锁项目并检查回执，再基于同一份需求和成员快照计算候选。"""
     project = leader_project(conn, user, pid, lock=True)
-    digest = command_hash(key, pid, body.model_dump())
+    digest = command_hash(key, pid, body.model_dump(exclude=set() if body.model else {"model"}))
     params = {"pid": pid, "uid": user["id"], "key": key, "now": now()}
     receipt = conn.execute(text("""
-        SELECT id,body_hash,status FROM agent_runs WHERE project_id=:pid AND actor_id=:uid
+        SELECT id,body_hash,status,mode FROM agent_runs WHERE project_id=:pid AND actor_id=:uid
         AND action='GENERATE_PLAN' AND request_key=:key
     """), params).mappings().first()
     if receipt:
         if receipt.body_hash != digest:
             raise HTTPException(409, "IDEMPOTENCY_MISMATCH")
-        return {"run_id": receipt.id, "mode": "SAMPLE", "status": receipt.status}
+        return {"run_id": receipt.id, "mode": receipt.mode, "status": receipt.status}
     if project.stage != "DESIGN_PLANNING":
         raise HTTPException(409, "STAGE_CONFLICT")
     prior = latest(conn, pid)
     if body.context_run_id != (prior["run_id"] if prior else None):
         raise HTTPException(409, "RUN_CONFLICT")
+    mode = "REAL" if body.model else "SAMPLE"
+    if prior and (prior["status"] in ("RUNNING", "QUEUED") or
+                  (not body.draft and prior["status"] != "FAILED")):
+        raise HTTPException(409, "RUN_CONFLICT")
+    if prior and prior["mode"] != mode:
+        raise HTTPException(409, "MODEL_SCOPE")
+    if body.model:
+        srs = requirements.latest(conn, pid)
+        if (not cfg or not cfg.planning_enabled or not cfg.allows(project) or body.model != cfg.model
+                or not srs or srs.mode != "REAL"):
+            raise HTTPException(409, "MODEL_SCOPE")
     v = prior["input_revision"] + 1 if prior else 1
-    frozen = source(conn, pid)
+    frozen = source(conn, pid, include_function=bool(body.model))
     people = team(conn, project)
-    draft, proof, errors = planning.propose(frozen, people, params["now"].date(), v, body.draft)
+    result = {"requirement_version": frozen["version"], "stage_version": project.stage_version,
+              "team": people}
+    status = "QUEUED"
+    if not body.model:
+        draft, proof, errors = planning.propose(frozen, people, params["now"].date(), v, body.draft)
+        result.update(draft=draft.model_dump(), review=proof, errors=errors)
+        status = "NEEDS_HUMAN" if errors else "SUCCEEDED"
     if prior and prior["gate_status"] == "PENDING_CONFIRM":
         conn.execute(text("""
             UPDATE workflow_gates SET status='SUPERSEDED' WHERE project_id=:pid AND id=:gid
         """), {"pid": pid, "gid": prior["gate_id"]})
-    status = "NEEDS_HUMAN" if errors else "SUCCEEDED"
-    result = {"draft": draft.model_dump(), "review": proof, "errors": errors,
-              "requirement_version": frozen["version"], "stage_version": project.stage_version,
-              "team": people}
-    params.update(v=v, parent=body.context_run_id, answer="组长修订" if prior else None,
+    params.update(mode=mode, v=v, parent=body.context_run_id, answer="组长修订" if prior else None,
                   digest=digest, status=status, result=json.dumps(result, ensure_ascii=False))
     rid = conn.execute(text("""
         INSERT INTO agent_runs(project_id,actor_id,role_code,action,mode,status,input_revision,
             context_run_id,user_input,result,request_key,body_hash,created_at,role_versions)
-        VALUES (:pid,:uid,'arch_planner','GENERATE_PLAN','SAMPLE',:status,:v,:parent,
+        VALUES (:pid,:uid,'arch_planner','GENERATE_PLAN',:mode,:status,:v,:parent,
                 :answer,:result,:key,:digest,:now,:roles)
     """), {**params, "roles": freeze("arch_planner", "req_analyst")}).lastrowid
-    if not errors:
+    pin(conn, rid, body.context_run_id if prior and prior["status"] == "FAILED" and not body.draft else None)
+    if body.model:
+        enqueue(conn, cfg, project, rid, {"version": v, "source": frozen, "team": people,
+                "today": params["now"].date().isoformat(), "edit": body.draft.model_dump() if body.draft else None,
+                "feedback": prior["feedback"] if prior else None})
+    elif status == "SUCCEEDED":
         conn.execute(text("""
             INSERT INTO workflow_gates(project_id,run_id,gate_kind,draft_version,draft,review,status,created_at)
             VALUES (:pid,:rid,'PLAN',:v,:draft,:review,'PENDING_CONFIRM',:now)
         """), {**params, "rid": rid, "draft": json.dumps(result["draft"]), "review": json.dumps(proof)})
     audit(conn, params, "PLAN_REVISED" if prior else "PLAN_CREATED")
-    return {"run_id": rid, "mode": "SAMPLE", "status": status}
+    return {"run_id": rid, "mode": mode, "status": status}
 
 
 def documents(plan, v) -> list[tuple[str, str]]:
@@ -102,7 +122,7 @@ def dispatch(conn, project, gate, params) -> dict:
     """与门禁确认共用事务，复核证据后一次落库任务、依赖和文档。"""
     current = latest(conn, project.id)
     result = current["result"]
-    frozen = source(conn, project.id)
+    frozen = source(conn, project.id, include_function=current["mode"] == "REAL")
     people = team(conn, project)
     v = gate.draft_version
     try:
@@ -111,7 +131,10 @@ def dispatch(conn, project, gate, params) -> dict:
         rounds = proof["rounds"]
         before = Plan.model_validate(proof["before"])
         expected = [planning.review(before, frozen, v, 1)]
-        if expected[0]["verdict"] == "REVISE":
+        if current["mode"] == "REAL":
+            model_plan.validate(draft, frozen, v, proof)
+            expected = rounds
+        elif expected[0]["verdict"] == "REVISE":
             expected.append(planning.review(draft, frozen, v, 2))
         elif draft != before:
             raise ValueError

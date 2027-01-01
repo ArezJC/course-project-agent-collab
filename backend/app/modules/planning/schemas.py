@@ -48,11 +48,14 @@ class Plan(StrictModel):
 
 class GeneratePlan(StrictModel):
     action: Literal["GENERATE_PLAN"]
+    model: Literal["deepseek-flash"] | None = None
     context_run_id: int | None = Field(None, gt=0, le=2**53-1)
     draft: Plan | None = None
 
     @model_validator(mode="after")
     def pair(self):
+        if self.model and self.draft is None:
+            return self
         if (self.context_run_id is None) != (self.draft is None):
             raise ValueError("编辑须引用当前运行")
         return self

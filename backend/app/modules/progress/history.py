@@ -31,15 +31,18 @@ def events(conn: Connection, pid: int, at: datetime, *, teacher: bool = False,
                             {"pid": pid, "at": at}).mappings():
         add("log", row, {"version": row.after_version})
     for row in conn.execute(text("""
-        SELECT t.task_id AS id,'TASK_DISPATCHED' AS action,t.baseline,t.plan_version,
+        SELECT t.task_id AS id,'TASK_DISPATCHED' AS action,t.baseline,v.version AS plan_version,
             t.due_at,v.confirmed_at AS created_at FROM tasks t JOIN plan_versions v
-            ON v.project_id=t.project_id AND v.version=t.plan_version
+            ON v.project_id=t.project_id AND v.version=(SELECT MIN(pv.version)
+                FROM plan_versions pv JOIN task_requirements tr ON tr.project_id=pv.project_id
+                AND tr.requirement_version=pv.requirement_version
+                WHERE pv.project_id=t.project_id AND tr.task_id=t.task_id)
         WHERE t.project_id=:p AND v.confirmed_at<=:at
     """), args).mappings():
         task = json.loads(row.baseline)
         add("dispatch", row, {"task_id": row.id, "assignee_id": task["assignee_id"],
                               "hours": task["hours"], "version": row.plan_version,
-                              "due_at": iso(row.due_at)}, True)
+                              "due_at": task["due_at"] + "T23:59:59Z"}, True)
     for row in conn.execute(text("""
         SELECT e.id,e.actor_id,e.action,e.detail,e.created_at,s.actor_id AS owner,t.due_at,
             m.user_id AS member_actor

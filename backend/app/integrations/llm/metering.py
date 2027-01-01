@@ -92,3 +92,18 @@ def estimate(attempt, pricing) -> str | None:
     micros = (attempt["input_tokens"] * pricing["input"]
               + attempt["output_tokens"] * pricing["output"])
     return f"{micros // 1000000}.{micros % 1000000:06d}"
+
+
+def fail(conn, rid: int, code: str) -> None:
+    """取消运行并结清未发送或状态未知的尝试，保留已结算用量。"""
+    changed = conn.execute(text("""
+        UPDATE agent_runs SET status='FAILED'
+        WHERE id=:r AND mode='REAL' AND status IN ('QUEUED','RUNNING')
+    """), {"r": rid})
+    if changed.rowcount:
+        conn.execute(text("UPDATE model_jobs SET error_code=:code WHERE run_id=:r"),
+                     {"code": code, "r": rid})
+        for a in summary(conn, rid):
+            if a["state"] in ("RESERVED", "SENT"):
+                settle(conn, rid, a["attempt_no"], None, 0, code,
+                       unsent=a["state"] == "RESERVED")

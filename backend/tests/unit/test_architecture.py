@@ -43,11 +43,16 @@ STANDARD = {
     ("post", "/api/auth/logout"): 204,
     ("get", "/api/courses"): 200,
     ("get", "/api/projects"): 200,
-    ("post", "/api/projects"): 201,
     ("get", PROJECT): 200,
     ("get", PROJECT + "/members"): 200,
 }
 COURSE = "/api/courses/{cid}"
+STANDARD.update({
+    ("get", COURSE + "/topics"): 200, ("get", COURSE + "/proposals"): 200,
+    ("post", COURSE + "/topics"): 201, ("post", COURSE + "/proposals"): 201,
+    ("post", COURSE + "/topics/{sid}/claim"): 201,
+    ("post", COURSE + "/proposals/{sid}/decision"): 200,
+})
 TEAM = "/api/projects/{pid}"
 STANDARD.update({
     ("post", "/api/courses"): 201,
@@ -66,13 +71,27 @@ STANDARD.update({
     ("post", TEAM + "/tasks/{tid}/start"): 200,
     ("get", TEAM + "/timeline"): 200,
 })
+ADMIN = "/api/admin/"
+STANDARD.update({
+    **{("get", ADMIN+resource): 200 for resource in
+       ("users/{id}/access", "agents", "agents/{role_code}", "agents/{role_code}/versions",
+        "health", "usage", "logs", "audit-events")},
+    ("put", ADMIN+"users/{id}/access"): 200,
+    ("post", ADMIN+"agents/{role_code}/versions"): 201,
+})
+for kind in ("users", "colleges", "majors", "classes"):
+    STANDARD.update({("get", ADMIN+kind): 200, ("post", ADMIN+kind): 201,
+                     ("get", ADMIN+kind+"/{id}"): 200, ("patch", ADMIN+kind+"/{id}"): 200})
 DEMO = {
+    ("get", TEAM + "/requirement-changes"): 200,
+    ("post", TEAM + "/requirement-changes"): 201,
+    ("post", TEAM + "/requirement-changes/{cid}/decision"): 200,
     ("get", TEAM + "/statistics"): 200,
     ("get", TEAM + "/usage"): 200,
     ("get", TEAM + "/risks"): 200,
     ("post", TEAM + "/inspections"): 200,
     ("get", "/api/agents"): 200,
-    ("get", "/api/admin/usage"): 200,
+
     ("post", "/api/auth/demo/{username}"): 200,
     ("post", PROJECT + "/agent-runs"): 202,
     ("get", PROJECT + "/agent-runs/{run_id}"): 200,
@@ -109,11 +128,19 @@ def test_api_contract(monkeypatch, demo):
             assert body["required"]
             schema = body["content"]["application/json"]["schema"]
             models[path] = [ref["$ref"].split("/")[-1] for ref in schema.get("anyOf", [schema])]
-    inputs = {"/api/auth/login": ["Login"], "/api/projects": ["ProjectInput"]}
+    inputs = {"/api/auth/login": ["Login"], COURSE + "/topics": ["TopicInput"],
+              COURSE + "/proposals": ["TopicInput"], COURSE + "/topics/{sid}/claim": ["Claim"],
+              COURSE + "/proposals/{sid}/decision": ["TopicDecision"]}
     inputs.update({"/api/courses": ["Course"], TEAM + "/transfers": ["Transfer"],
                    TEAM + "/tasks/{tid}/start": ["Start"]})
+    inputs.update({ADMIN+"users": ["NewUser"], ADMIN+"agents/{role_code}/versions": ["Publish"],
+                   **{ADMIN+k: ["NewOrg"] for k in ("colleges", "majors", "classes")}})
     if demo:
-        inputs[PROJECT + "/agent-runs"] = ["GenerateSRS", "GeneratePlan", "Assistance", "WeeklyBrief"]
+        inputs[PROJECT + "/agent-runs"] = ["GenerateSRS", "GeneratePlan", "Assistance", "WeeklyBrief",
+                                           "ReviewRequest", "HelpRequest", "SupervisionRequest",
+                                           "AssessmentRequest"]
+        inputs[TEAM + "/requirement-changes"] = ["Change", "Structure"]
+        inputs[TEAM + "/requirement-changes/{cid}/decision"] = ["Resolution"]
         inputs[TEAM + "/inspections"] = ["Inspection"]
         inputs[GATE + "/revisions"] = ["Revision"]
         inputs[GATE + "/decision"] = ["Decision"]

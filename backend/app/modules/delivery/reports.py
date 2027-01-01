@@ -1,4 +1,4 @@
-"""在有资源上限的独立进程中检查报告，只返回定位信息，不保存正文。"""
+"""在有资源上限的独立进程中检查报告，默认只返回定位信息，授权复核可提取章节短句。"""
 import io
 import json
 import os
@@ -91,33 +91,39 @@ def pdf(raw: bytes) -> tuple[list[str], bool]:
     return pages, uncertain
 
 
-def inspect_report(fmt: str, raw: bytes, delivery: str) -> dict:
+def inspect_report(fmt: str, raw: bytes, delivery: str, excerpts: bool = False) -> dict:
     """限制页数、文本和内存。完整性存疑时不得以缺章判定失败。"""
     parts, uncertain = docx(raw) if fmt == "docx" else pdf(raw)
     required = sections(delivery)
     if sum(map(len, parts)) > MAX_TEXT or not required:
         uncertain = True
     locations = {}
+    snippets = []
     for i, part in enumerate(parts, 1):
         for line in part.splitlines():
             title = re.sub(r"^\s*(?:第[一二三四五六七八九十百\d]+章|[\d.]+[、. ]?)?\s*", "", line)
             title = re.split(r"[:：]", title, maxsplit=1)[0].strip()
             if title in required:
+                if title not in locations and excerpts:
+                    # 仅取章节标题同一行的说明，不拼入其余段落或整页。
+                    snippets.append({"section": title, "position": i, "text": line.strip()[:240],
+                                     "truncated": len(line.strip()) > 240})
                 locations.setdefault(title, i)
     missing = [s for s in required if s not in locations]
     # 没有可靠章节结构时保留原件交人工，不把提取失败当作缺章。
     if not locations or any(s in part for s in missing for part in parts):
         uncertain = True
-    return {"unit": "paragraph" if fmt == "docx" else "page", "locations": locations,
+    return {**({"snippets": snippets} if excerpts and not uncertain and not missing else {}),
+            "unit": "paragraph" if fmt == "docx" else "page", "locations": locations,
             "missing": [] if uncertain else missing, "uncertain": uncertain}
 
 
-def inspect_isolated(fmt: str, raw: bytes, delivery: str) -> dict:
+def inspect_isolated(fmt: str, raw: bytes, delivery: str, *, excerpts: bool = False) -> dict:
     """不继承数据库、模型或外部集成凭据。解析程序通过标准输入读取原件。"""
     if fmt not in ("pdf", "docx") or not 0 < len(raw) <= 10 * 1024 * 1024:
         raise InvalidReport
     args = ["prlimit", "--as=402653184", "--cpu=6", "--fsize=2097152", "--",
-            sys.executable, "-I", str(Path(__file__).resolve()), fmt]
+            sys.executable, "-I", str(Path(__file__).resolve()), fmt, str(int(excerpts))]
     try:
         result = subprocess.run(args, input=json.dumps(delivery).encode()+b"\n"+raw,
                                 capture_output=True, timeout=10, env={"PATH": os.defpath, "LANG": "C"})
@@ -132,6 +138,6 @@ if __name__ == "__main__":
     try:
         spec = json.loads(sys.stdin.buffer.readline())
         content = sys.stdin.buffer.read()
-        print(json.dumps(inspect_report(sys.argv[1], content, spec)))
+        print(json.dumps(inspect_report(sys.argv[1], content, spec, sys.argv[2] == "1")))
     except (DefusedXmlException, ParseError, KeyError, ValueError, zipfile.BadZipFile, InvalidReport):
         sys.exit(2)

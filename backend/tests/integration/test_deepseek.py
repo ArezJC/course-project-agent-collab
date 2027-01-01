@@ -1,7 +1,8 @@
 """真实 MySQL 和应用路由。全部模型响应由测试提供。"""
+import hashlib
 import json
 from dataclasses import replace
-from uuid import uuid4
+from threading import Barrier
 
 import pytest
 from sqlalchemy import text
@@ -9,7 +10,7 @@ from sqlalchemy import text
 from app.agents import runtime as model_runs
 from app.integrations.llm import metering, provider
 from app.main import create_app
-from tests.helpers import BODY, client, decision, run_command, submit
+from tests.helpers import BODY, client, decision, run_command, legacy_project
 
 MODEL = "deepseek-flash"
 SOURCE = "学生选择设备和时段提交预约。多人同时预约时，只允许一人成功。"
@@ -77,8 +78,8 @@ def test_config_and_wire(monkeypatch):
 @pytest.fixture
 def case(engine, monkeypatch):
     c = client(create_app(), "leader")
-    pid = submit(c, uuid4().hex, {**BODY, "title": "实验室设备预约系统",
-                                  "initial_requirement": SOURCE}).json()["id"]
+    pid = legacy_project(c, {**BODY, "title": "实验室设备预约系统",
+                                  "initial_requirement": SOURCE})
     assert run_command(c, pid, "no-scope", model=MODEL).status_code == 409
     cfg = provider.Provider("https://api.deepseek.com/chat/completions", MODEL, "CN",
                             (pid,), (100000, 100000), "fixture-only")
@@ -154,6 +155,11 @@ def test_failure_no_retry(case, engine, reply, code, state):
     assert r["status"] == "FAILED" and r["error_code"] == code
     assert r["attempts"][0]["state"] == state and not r["gate"]
     assert run("first") == r and len(calls) == 1
+    if code == "PROVIDER_TIMEOUT":
+        admin = client(create_app(), "admin")
+        assert admin.get("/api/admin/health").json()["timed_out"] >= 1
+        stats, = admin.get("/api/admin/usage?model_id="+MODEL+"&role_code=req_analyst").json()["roles"]
+        assert stats["unknown"] >= 1 and stats["reserved"] > 0
     if state == "UNKNOWN":
         role, = c.get(path + "/usage").json()["roles"]
         assert role["unknown"] == 1 and role["input_tokens"] is None
@@ -371,3 +377,221 @@ def test_retry_is_not_an_answer(case, engine):
             WHERE project_id=:p AND action='REQUIREMENT_RETRIED'
         """), {"p": pid})
     check()
+
+
+@pytest.mark.parametrize("fault", ["none", "missing", "policy", "model", "limit"])
+def test_graph_bounded_checks(case, engine, monkeypatch, fault):
+    """同一稿件的独立批次受限并发。缺批、换版、额度耗尽不能发布。"""
+    _, pid, path, _, calls, replies, cfg = case
+    settings = replace(cfg, review_batch_size=2, review_parallelism=2,
+                       max_calls=2 if fault == "limit" else 4)
+    monkeypatch.setattr(provider.Provider, "load", lambda: settings)
+    c = client(create_app(), "leader")
+    replies.append(ASK)
+    first = run_command(c, pid, "parallel-ask", model=MODEL).json()["run_id"]
+    barrier = Barrier(2)
+
+    def send(config, body, timeout):
+        data = json.loads(json.loads(body)["messages"][1]["content"])
+        calls.append(data)
+        if "assigned_ids" not in data:
+            if fault == "policy":
+                with engine.begin() as conn:
+                    conn.execute(text("""
+                        UPDATE courses c JOIN projects p ON p.course_id=c.id
+                        SET c.policy_version=c.policy_version+1 WHERE p.id=:p
+                    """), {"p": pid})
+            if fault == "model":
+                with engine.begin() as conn:
+                    conn.execute(text("""
+                        UPDATE model_jobs j JOIN agent_runs r ON r.id=j.run_id
+                        SET j.config_version=REPEAT('0',64) WHERE j.project_id=:p AND r.status='RUNNING'
+                    """), {"p": pid})
+            result = DRAFT
+        else:
+            if fault != "limit":
+                barrier.wait(timeout=5)
+            assigned = data["assigned_ids"]
+            if fault == "missing" and assigned[0] == "A1":
+                assigned = ["A1"]
+            result = {**OK, "checked_ids": assigned}
+        return provider.Reply(json.dumps(result), (20, 10))
+
+    monkeypatch.setattr(provider, "send", send)
+    rid = run_command(c, pid, "parallel-generate", context_run_id=first, user_input="冲突时只保留一条",
+                      model=MODEL).json()["run_id"]
+    url = path+f"/agent-runs/{rid}"
+    r = c.get(url).json()
+    if fault == "none":
+        assert r["status"] == "SUCCEEDED" and len(r["attempts"]) == 3
+        assert r["gate"]["review"]["rounds"][0]["checked_ids"] == list(DRAFT)
+        assert sorted(s["batch"] for s in r["progress"]["completed"]) == [0, 1, 2]
+        assert all("output" not in s for s in r["progress"]["completed"])
+        response = c.get(url+"/events")
+        assert '"completed": 3' in response.text and "draft" not in response.text
+        assert not c.get(url+"/events", headers={"Last-Event-ID": f"{rid}-SUCCEEDED"}).content
+        assert len(calls) == 4
+    else:
+        assert r["status"] == "FAILED" and not r["gate"]
+        assert r["error_code"] == {"missing": "INVALID_REVIEW", "policy": "CONTEXT_CHANGED",
+                                   "model": "CONTEXT_CHANGED", "limit": "CALL_LIMIT"}[fault]
+        assert len(calls) <= 4
+        assert c.get(path+"/gates").json() == []
+
+
+def test_retry_only_confirmed_unsent(case, monkeypatch):
+    _, pid, path, _, calls, replies, cfg = case
+    monkeypatch.setattr(provider.Provider, "load", lambda: replace(cfg, retry_unsent=True))
+    c = client(create_app(), "leader")
+    replies.extend([provider.Reply(error="NOT_SENT"), ASK])
+    rid = run_command(c, pid, "safe-retry", model=MODEL).json()["run_id"]
+    r = c.get(path+f"/agent-runs/{rid}").json()
+    assert r["status"] == "NEEDS_HUMAN"
+    assert [a["state"] for a in r["attempts"]] == ["RELEASED", "SETTLED"]
+    assert len(calls) == 2
+    replies.append(provider.Reply(error="CONNECTION_UNKNOWN"))
+    rid = run_command(c, pid, "unsafe", model=MODEL, context_run_id=rid,
+                      user_input="提示冲突").json()["run_id"]
+    r = c.get(path+f"/agent-runs/{rid}").json()
+    assert r["error_code"] == "CONNECTION_UNKNOWN" and len(calls) == 3
+    assert r["attempts"][0]["state"] == "UNKNOWN"
+
+
+def test_recovery_only_claims_allowed_projects(case, engine, monkeypatch):
+    c, pid, path, run, calls, replies, cfg = case
+    with monkeypatch.context() as patch:
+        patch.setattr(model_runs, "run", lambda *args: None)
+        queued = run("isolated-recovery")
+    assert queued["status"] == "QUEUED"
+    model_runs.recover(engine, replace(cfg, projects=(pid+100000,)))
+    url = path+f"/agent-runs/{queued['run_id']}"
+    assert c.get(url).json()["status"] == "QUEUED" and not calls
+    replies.append(ASK)
+    model_runs.recover(engine, cfg)
+    assert run("isolated-recovery")["status"] == "NEEDS_HUMAN" and len(calls) == 1
+
+
+def test_bidirectional_review(case, monkeypatch):
+    """只注入虚构响应，核对两个方向、驳回、重审、派发及幂等。"""
+    c, pid, path, run, calls, replies, cfg = case
+    replies.extend([ASK, DRAFT, OK])
+    gate = run("answer", run("start"))["gate"]
+    assert decision(c, path, gate).status_code == 200
+    assert run_command(c, pid, "denied", action="GENERATE_PLAN", model=MODEL).status_code == 409
+    monkeypatch.setattr(provider.Provider, "load", lambda: replace(cfg, planning_enabled=True))
+    a = client(create_app(), "leader")
+    assert a.get(path).json()["planning"]["model"] == MODEL
+    draft = {"architecture": "预约服务", "interface": "POST /book", "contract_ref": "book-v1",
+             "tasks": [{"id": "T1", "title": "测试预约", "type": "REPORT", "delivery": "测试报告",
+                        "skills": ["QA"], "hours": 3, "assignee_id": 1, "due_at": "2099-01-01",
+                        "dependencies": [], "checks": [
+                            {"id": f"T1-C{i}", "item_id": f"A{i}", "text": DRAFT[f"A{i}"],
+                             "contribution": "核对预约结果"} for i in (1, 2)]}]}
+    agree = {"checked_ids": ["A1", "A2"], "verdict": "AGREE", "summary": "已覆盖"}
+    replies.extend([draft, {**agree, "verdict": "REVISE", "summary": "补充冲突证据"},
+                    {**draft, "architecture": "预约服务与冲突日志"}, agree])
+    body = {"action": "GENERATE_PLAN", "model": MODEL}
+    rid = run_command(a, pid, "plan", **body).json()["run_id"]
+    current = a.get(f"{path}/agent-runs/{rid}").json()
+    assert current["status"] == "SUCCEEDED", current.get("error_code")
+    assert [r["role_code"] for r in current["attempts"]] == ["arch_planner", "req_analyst"] * 2
+    assert json.loads(calls[4]["messages"][1]["content"])["plan"] == draft
+    assert json.loads(calls[5]["messages"][1]["content"])["feedback_by_batch"][0]["verdict"] == "REVISE"
+    assert run_command(a, pid, "plan", **body).json()["run_id"] == rid and len(calls) == 7
+    plan, = a.get(path+"/gates").json()
+    assert decision(a, path, plan, "reject", decision="REJECT", feedback="调整验收方式").status_code == 200
+    draft["interface"] = "POST /book 返回编号或冲突信息"
+    replies.extend([{**agree, "verdict": "ESCALATE"}, agree])
+    body.update(context_run_id=rid, draft=draft)
+    rid = run_command(a, pid, "revise", **body).json()["run_id"]
+    assert a.get(f"{path}/agent-runs/{rid}").json()["status"] == "NEEDS_HUMAN"
+    assert a.get(path+"/gates").json() == []
+    body.update(context_run_id=rid)
+    draft["architecture"] = "预约服务与冲突测试"
+    assert run_command(a, pid, "edit", **body).status_code == 202
+    latest, = a.get(path+"/gates").json()
+    assert decision(a, path, latest, "dispatch").json()["task_count"] == 1
+    assert decision(a, path, latest, "dispatch").json()["task_count"] == 1
+    assert len(a.get(path+"/tasks").json()) == 1 and not replies
+
+
+def test_replay_matches_payload_across_worker_counts(case, monkeypatch):
+    """同一稿件的发送摘要可跨调度配置核对，恢复摘要仍严格隔离。"""
+    _, _, path, run, _, replies, cfg = case
+    replies.extend([ASK, DRAFT, OK])
+    gate = run("answer", run("ask"))["gate"]
+    sent, samples = {}, []
+
+    def send(config, body, timeout):
+        ids = json.loads(json.loads(body)["messages"][1]["content"])["assigned_ids"]
+        sent[tuple(ids)] = hashlib.sha256(body).hexdigest()
+        return provider.Reply(json.dumps({**OK, "checked_ids": ids}), (20, 10))
+
+    monkeypatch.setattr(provider, "send", send)
+    for workers, changed in [(1, "选择设备和时段"), (1, "预约设备和时段"), (2, "选择设备和时段")]:
+        settings = replace(cfg, planning_enabled=True, delivery_enabled=True, supervision_enabled=True,
+                           review_parallelism=workers, review_batch_size=2)
+        monkeypatch.setattr(provider.Provider, "load", lambda: settings)
+        c = client(create_app(), "leader")
+        old = gate
+        sent.clear()
+        edit = c.post(path + f"/gates/{old['gate_id']}/revisions",
+                      headers={"Idempotency-Key": f"edit-{old['gate_id']}"},
+                      json={"draft_version": old["draft_version"], "changes": {"F1": changed}, "model": MODEL})
+        assert edit.status_code == 202
+        r = c.get(path + "/agent-runs/" + str(edit.json()["run_id"])).json()
+        gate = r["gate"]
+        assert r["status"] == "SUCCEEDED" and r["progress"]["checked"] == 2
+        assert gate["review"]["rounds"][0]["checked_ids"] == list(DRAFT)
+        assert decision(c, path, old, f"old-{old['gate_id']}").status_code == 409
+        for attempt in r["attempts"]:
+            ids = ("F1", "N1") if attempt["node_key"] == "check/1/1" else ("A1", "A2")
+            assert attempt["comparison"] == {"payload_sha256": sent[ids], "workers": workers, "batch_size": 2}
+        samples.append((sent.copy(), {s["input"] for s in r["progress"]["completed"]}))
+    assert samples[0][0] == samples[2][0] != samples[1][0]
+    assert samples[0][1].isdisjoint(samples[2][1])
+    assert decision(c, path, gate).status_code == 200
+
+
+def test_admin_pin_and_revoke(case, engine, monkeypatch):
+    """发布发生在受理后，撤权再启用发生在已发送且尚未回包时。"""
+    c, pid, path, run, calls, replies, cfg = case
+    admin = client(create_app(), "admin")
+    url = "/api/admin/agents/req_analyst"
+    old = admin.get(url).json()
+    data = {k: old[k] for k in ("instruction_version", "model_id", "max_input_tokens",
+                                "max_output_tokens", "timeout_ms")}
+    saved = model_runs.run
+    monkeypatch.setattr(model_runs, "run", lambda *args: None)
+    rid = run_command(c, pid, "before", model=MODEL).json()["run_id"]
+    assert admin.get("/api/admin/health").json()["queued"] >= 1
+    change = {**data, "max_output_tokens": 765, "timeout_ms": 2600, "reason": "测试切换"}
+    published = admin.post(url+"/versions", json=change,
+                           headers={"If-Match": old["resource_etag"], "Idempotency-Key": "pin"}).json()
+    try:
+        replies.append(ASK)
+        saved(engine, rid, cfg)
+        assert calls[0]["max_tokens"] == data["max_output_tokens"]
+        first = c.get(path+f"/agent-runs/{rid}").json()
+        assert first["config_versions"]["req_analyst"] == old["version"]
+        new = run_command(c, pid, "after", model=MODEL, context_run_id=rid,
+                          user_input="第一位预约").json()["run_id"]
+
+        def revoke():
+            with engine.begin() as conn:
+                conn.execute(text("UPDATE users SET auth_version=auth_version+2 WHERE id=1"))
+            return DRAFT
+
+        replies.append(revoke)
+        saved(engine, new, cfg)
+        assert calls[1]["max_tokens"] == 765 and len(calls) == 2
+        latest = c.get(path+f"/agent-runs/{new}").json()
+        assert latest["config_versions"]["req_analyst"] == published["version"]
+        assert latest["status"] == "FAILED" and not latest["gate"]
+        assert latest["attempts"][0]["state"] == "SETTLED"
+        assert admin.get("/api/admin/health").json()["failed"] >= 1
+        role, = admin.get("/api/admin/usage?role_code=req_analyst&model_id="+MODEL).json()["roles"]
+        assert role["attempts"] >= 2 and role["role"] == "req_analyst"
+    finally:
+        assert admin.post(url+"/versions", json={**data, "reason": "恢复配置"}, headers={
+            "If-Match": published["resource_etag"], "Idempotency-Key": "restore"}).status_code == 201

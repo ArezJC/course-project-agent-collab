@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue"
+import ChangePanel from "./ChangePanel.vue"
 import ProgressPanel from "./ProgressPanel.vue"
 import { Document, Clock, User, Check, Lock } from "@element-plus/icons-vue"
 import { stages, type Detail, type OverviewData } from "./api"
@@ -10,6 +11,7 @@ import PlanningPanel from "./PlanningPanel.vue"
 import SrsReview from "./SrsReview.vue"
 import { t, label, language } from "./ui"
 
+const pendingChange=ref(false)
 const progress=ref<InstanceType<typeof ProgressPanel>>()
 defineExpose({show:(index:number)=>progress.value?.show(index)})
 defineProps<{demo:boolean,uid:number,project:OverviewData,csrf:string}>()
@@ -39,12 +41,21 @@ function activity(action:Detail["activity"][number]["action"]){
       {{label(stage)}}
     </li>
   </ol>
+  <details v-if="project.origin" class="card" open>
+    <summary>{{project.origin.kind==="TOPIC"?t("教师命题","Course topic"):t("自拟选题","Proposal")}}
+      · v{{project.origin.version}} · {{t("截止","Due")}} {{new Date(project.origin.deadline).toLocaleString(language)}}</summary>
+    <p>{{project.origin.requirements}}</p>
+    <p v-for="c in project.origin.criteria" :key="c.id"><b>{{c.id}}</b> · {{c.text}}</p>
+  </details>
   <ProgressPanel v-if="demo" ref="progress" :project="project" :csrf="csrf"
     :key="[project.id,project.project_role,project.stage].join('-')" @expired="$emit('expired')" @refresh="$emit('refresh')"/>
-  <TeamPanel :project="project" :uid="uid" :csrf="csrf" :key="project.id+'-'+project.project_role+'-'+project.stage"
+  <ChangePanel @pending="pendingChange=$event" v-if="demo && project.stage==='DEVELOPMENT' && project.project_role==='LEADER' && project.planning"
+    :key="[project.id,project.requirement_version].join('-')" :project="project" :csrf="csrf"
+    @refresh="$emit('refresh')" @expired="$emit('expired')"/>
+  <TeamPanel :pending-change="pendingChange && project.project_role==='LEADER'" :project="project" :uid="uid" :csrf="csrf" :key="project.id+'-'+project.project_role+'-'+project.stage"
     @refresh="$emit('refresh')" @expired="$emit('expired')"/>
   <PlanningPanel v-if="project.planning" :project="project" :data="project.planning" :csrf="csrf"
-    :key="[project.id,project.stage,project.planning.run?.run_id,project.planning.run?.gate_status].join('-')"
+    :key="[project.id,project.stage,project.planning.run?.run_id,project.planning.run?.status,project.planning.run?.gate_status].join('-')"
     @refresh="$emit('refresh')" @expired="$emit('expired')"/>
   <RepositoryPanel v-if="project.actions.includes('VIEW_REPOSITORY') && project.stage!=='ARCHIVED' &&
     (!project.planning?.published || project.planning.published.tasks.some(task=>task.type==='SOURCE'))" :key="project.id+'-'+project.project_role" :pid="project.id"

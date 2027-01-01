@@ -13,7 +13,7 @@ from app.common.schemas import StrictModel
 from app.integrations.llm.metering import estimate
 from app.modules.auth.service import transaction
 from app.modules.collaboration.tasks import development
-from app.modules.progress import history, inspections
+from app.modules.progress import history, inspections, supervision
 from app.modules.projects.repository import project
 
 
@@ -21,21 +21,29 @@ class Inspection(StrictModel):
     """手动命令不接受客户端指定巡检时间或状态。"""
 
 
-def usage(conn: Connection, pid: int | None, start: datetime | None, end: datetime | None) -> dict:
-    """仅累加已知计量，未知、未结算和无样本分别保留。"""
+def window(start: datetime | None, end: datetime | None) -> tuple[datetime, datetime]:
+    """统一解析带时区的半开时间窗。"""
     if any(v and (not v.tzinfo or not 1001 <= v.year <= 9998) for v in (start, end)):
         raise HTTPException(422, "INVALID_INPUT")
     lower = start.astimezone(UTC).replace(tzinfo=None) if start else datetime(1000, 1, 1)
     upper = end.astimezone(UTC).replace(tzinfo=None) if end else now()
     if lower >= upper:
         raise HTTPException(422, "INVALID_INPUT")
+    return lower, upper
+
+
+def usage(conn: Connection, pid: int | None, start: datetime | None, end: datetime | None,
+          model_id: str | None = None, role_code: str | None = None) -> dict:
+    """仅累加已知计量，未知、未结算和无样本分别保留。"""
+    lower, upper = window(start, end)
     rows = conn.execute(text("""
         SELECT a.role_code,a.state,a.reserved,a.input_tokens,a.output_tokens,
             JSON_EXTRACT(j.context,'$.pricing') AS pricing
         FROM model_attempts a JOIN model_jobs j ON a.run_id=j.run_id AND a.project_id=j.project_id
         WHERE (:p IS NULL OR a.project_id=:p) AND a.created_at>=:lo AND a.created_at<:hi
+          AND (:model IS NULL OR j.model=:model) AND (:role IS NULL OR a.role_code=:role)
         ORDER BY a.role_code
-    """), {"p": pid, "lo": lower, "hi": upper}).mappings()
+    """), {"p": pid, "lo": lower, "hi": upper, "model": model_id, "role": role_code}).mappings()
     groups = {}
     for row in rows:
         g = groups.setdefault(row.role_code, {"role": row.role_code, "attempts": 0, "unknown": 0,
@@ -62,8 +70,11 @@ def create_router(engine: Engine) -> APIRouter:
     @router.get("/projects/{pid}/risks")
     def risks(pid: int, request: Request):
         with transaction(engine, request) as (conn, user):
-            project(conn, user, pid)
-            return inspections.risks(conn, pid)
+            p = project(conn, user, pid)
+            result = inspections.risks(conn, pid)
+            if model := supervision.latest(conn, p):
+                result["supervision"] = model
+            return result
 
     @router.post("/projects/{pid}/inspections")
     def inspect(pid: int, request: Request, body: Inspection):
@@ -91,14 +102,6 @@ def create_router(engine: Engine) -> APIRouter:
         with transaction(engine, request) as (conn, user):
             project(conn, user, pid)
             return usage(conn, pid, start, to)
-
-    @router.get("/admin/usage")
-    def platform_usage(request: Request, start: datetime | None = Query(None, alias="from"),
-                       to: datetime | None = None):
-        with transaction(engine, request) as (conn, user):
-            if user.role != "ADMIN":
-                raise HTTPException(403, "ADMIN_REQUIRED")
-            return usage(conn, None, start, to)
 
     @router.get("/agents")
     def agents(request: Request):

@@ -14,6 +14,7 @@ from app.common.schemas import StrictModel
 from app.integrations.github import RemoteError
 from app.integrations.rustfs import Storage
 from app.modules.projects.repository import leader_project
+from app.modules.snapshots.hooks import Hook
 
 
 class Source(Protocol):
@@ -29,8 +30,15 @@ class Access:
     actor: int
     source: Source
     storage: Storage
+    hook: Hook | None = None
 
-    def check(self, pid: int, uid: int, repository: str) -> None:
+    @property
+    def platform(self) -> str:
+        return getattr(self.source, "platform", "GITHUB")
+
+    def check(self, pid: int, uid: int, repository: str, platform: str) -> None:
+        if platform != self.platform:
+            raise HTTPException(403, "REPOSITORY_DENIED")
         if (pid, uid, repository) != (self.project, self.actor, self.source.repository):
             raise HTTPException(403, "REPOSITORY_DENIED")
 
@@ -42,7 +50,7 @@ class Access:
 
 
 class Target(StrictModel):
-    platform: Literal["GITHUB"]
+    platform: Literal["GITHUB", "GITEE"]
     repository: str = Field(min_length=3, max_length=140)
 
 
@@ -83,14 +91,14 @@ def precondition(request: Request, row: RowMapping | None) -> None:
         raise HTTPException(412, "VERSION_CONFLICT")
 
 
-def authorize(conn: Connection, pid: int, uid: int, repo: str) -> str:
+def authorize(conn: Connection, pid: int, uid: int, target: Target) -> str:
     code = uuid4().hex
     conn.execute(text("DELETE FROM repository_grants WHERE project_id=:p"), {"p": pid})
     conn.execute(text("""
         INSERT INTO repository_grants
-        (project_id,actor_id,request_id,repository,expires_at,member_version)
-        VALUES (:p,:u,:code,:repo,:expiry,:member)
-    """), {"p": pid, "u": uid, "code": code, "repo": repo,
+        (project_id,actor_id,request_id,repository,platform,expires_at,member_version)
+        VALUES (:p,:u,:code,:repo,:platform,:expiry,:member)
+    """), {"p": pid, "u": uid, "code": code, "repo": target.repository, "platform": target.platform,
            "expiry": now() + timedelta(minutes=5), "member": member_version(conn, pid, uid)})
     return code
 
@@ -100,7 +108,7 @@ def check_grant(conn: Connection, pid: int, uid: int, body: Bind) -> None:
         SELECT * FROM repository_grants WHERE project_id=:p AND actor_id=:u
         AND request_id=:code AND expires_at>:t FOR UPDATE
     """), {"p": pid, "u": uid, "code": body.authorization_id, "t": now()}).mappings().first()
-    if (not row or row.repository != body.repository
+    if (not row or row.repository != body.repository or row.platform != body.platform
             or row.member_version != member_version(conn, pid, uid)):
         raise HTTPException(403, "REPOSITORY_DENIED")
 
@@ -112,16 +120,16 @@ def log(conn: Connection, pid: int, uid: int, action: str, version: int) -> None
     """), {"p": pid, "u": uid, "action": action, "v": version, "t": now()})
 
 
-def change(conn: Connection, pid: int, uid: int, repo: str, branch: str, *, revoke: bool) -> None:
+def change(conn: Connection, pid: int, uid: int, repo: str, branch: str, *, platform: str, revoke: bool) -> None:
     """调用者已锁定项目并检查 HTTP 版本。未完成的旧作业不可发布。"""
     previous = current(conn, pid)
     version = previous.version + 1 if previous else 1
     conn.execute(text("""
         INSERT INTO repository_bindings
-        (project_id,version,actor_id,repository,default_branch,revoked,created_at)
-        VALUES (:p,:v,:u,:repo,:branch,:revoked,:t)
+        (project_id,version,actor_id,repository,platform,default_branch,revoked,created_at)
+        VALUES (:p,:v,:u,:repo,:platform,:branch,:revoked,:t)
     """), {"p": pid, "v": version, "u": uid, "repo": repo,
-           "branch": branch, "revoked": revoke, "t": now()})
+           "platform": platform, "branch": branch, "revoked": revoke, "t": now()})
     conn.execute(text("DELETE FROM repository_grants WHERE project_id=:p"), {"p": pid})
     conn.execute(text("""
         UPDATE snapshot_jobs SET status='STALE',error_code='BINDING_CHANGED' WHERE project_id=:p AND status IN ('QUEUED','RUNNING')

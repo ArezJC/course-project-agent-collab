@@ -5,9 +5,11 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.modules.planning.rules import fingerprint
+from app.modules.projects.repository import origin
+from app.modules.requirements.rules import verify_origin
 
 
-def source(conn, pid) -> dict:
+def source(conn, pid, *, include_function: bool = False) -> dict:
     header = conn.execute(text("""
         SELECT version,title,scope FROM requirement_versions
         WHERE project_id=:pid ORDER BY version DESC LIMIT 1 FOR SHARE
@@ -23,7 +25,11 @@ def source(conn, pid) -> dict:
         raise HTTPException(422, "INPUT_LIMIT")
     if not criteria:
         raise HTTPException(409, "SRS_REQUIRED")
-    return {**header, "criteria": criteria,
+    baseline = origin(conn, pid)
+    verify_origin(baseline, header.title, header.scope, criteria)
+    functional = {r.item_id: r.body for r in rows if r.kind == "FUNCTIONAL"}
+    return {**header, **({"functional": functional} if include_function else {}),
+            "criteria": criteria, **({"deadline": baseline["deadline"]} if baseline else {}),
             "constraint": "；".join(r.body for r in rows if r.kind == "CONSTRAINT"),
             "items_hash": fingerprint([dict(r) for r in rows])}
 
@@ -41,7 +47,7 @@ def team(conn, project) -> list[dict]:
 
 def latest(conn, pid, rid=None) -> dict | None:
     row = conn.execute(text("""
-        SELECT a.id AS run_id,a.status,a.input_revision,a.result,g.id AS gate_id,
+        SELECT a.id AS run_id,a.mode,a.status,a.input_revision,a.result,g.id AS gate_id,
                g.status AS gate_status,g.feedback
         FROM agent_runs a LEFT JOIN workflow_gates g ON g.run_id=a.id AND g.project_id=a.project_id
         WHERE a.project_id=:pid AND a.role_code='arch_planner' AND a.action='GENERATE_PLAN'

@@ -6,7 +6,6 @@ from app.core.config import Settings
 from app.integrations.llm.provider import Provider
 from app.modules.auth import service as auth
 from app.modules.projects import repository, service
-from app.modules.projects.schemas import ProjectInput
 
 
 def create_router(engine: Engine, settings: Settings, cfg: Provider | None,
@@ -33,12 +32,5 @@ def create_router(engine: Engine, settings: Settings, cfg: Provider | None,
         with auth.transaction(engine, request) as (conn, user):
             row = repository.project(conn, user, project_id)
             return repository.members(conn, row)
-
-    @router.post("/api/projects", status_code=201)
-    def create(body: ProjectInput, request: Request):
-        with auth.transaction(engine, request, write=True) as (conn, user):
-            result = service.create_project(conn, user, body, request.headers.get("idempotency-key"))
-        request.state.project_id = result["id"]
-        return result
 
     return router

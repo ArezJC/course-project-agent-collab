@@ -5,13 +5,12 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from uuid import uuid4
 
 from sqlalchemy import text
 
 from app.integrations.llm import provider
 from app.main import create_app
-from tests.helpers import BODY, client, decision, pending_srs, run_command, submit
+from tests.helpers import BODY, client, decision, pending_srs, run_command, legacy_project
 
 
 def restart(action, **data):
@@ -41,8 +40,8 @@ def test_pending_and_locked_restart(engine):
 
 def test_sent_restart_no_resend(engine):
     c = client(create_app(), "leader")
-    pid = submit(c, uuid4().hex, {**BODY, "title": "实验室设备预约系统",
-                                  "initial_requirement": "学生选择设备和时段提交预约。多人同时预约时，只允许一人成功。"}).json()["id"]
+    pid = legacy_project(c, {**BODY, "title": "实验室设备预约系统",
+                                  "initial_requirement": "学生选择设备和时段提交预约。多人同时预约时，只允许一人成功。"})
     restart("interrupt", pid=pid)
     with engine.begin() as db:
         rid, state, amount = db.execute(text(

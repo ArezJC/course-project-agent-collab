@@ -33,8 +33,11 @@ class Revision(StrictModel):
     changes: dict[ItemId, Text] = Field(min_length=1, max_length=4)
 
 
+CourseId = Annotated[str, Field(pattern=r"^C(?:[1-9]|[12][0-9]|3[0-2])$")]
+
+
 class Item(StrictModel):
-    id: ItemId
+    id: ItemId | CourseId
     kind: str
     text: Text
     related_ids: list[ItemId]

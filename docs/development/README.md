@@ -4,7 +4,19 @@
 
 **已验收 8/10（80%）** · P0 核心流程 **8/8** · P1 毕业设计补齐项 **0/2**
 
-步骤 7 已在本机隔离演示范围内通过验收，覆盖项目退回重验、归档、Compose 部署、纯报告项目配套恢复和样例压测。真实外联和生产部署未纳入本次验收。下一步是 P1 步骤 8 平台扩展与实验。
+2026-12-31，步骤 7 已在本机隔离演示范围通过，未覆盖真实外联和生产部署。步骤 8 进行中，[8.1 编排与恢复](./11-work-plan.md#stage-8-1-checks)和[8.2 课程选题](./11-work-plan.md#stage-8-2-checks)通过本地自查。[8.2 需求与规划双向复核](./11-work-plan.md#stage-8-2-live)已用虚构预约项目完成 DeepSeek 真实联调，验证组长驳回、重审与一次派发。换版影响按本地规则验证。80% 按已验收主项计。
+
+2027-01-01，[8.3 审查、开发辅助和组员整改](./11-work-plan.md#stage-8-3-live)完成虚构报告的 DeepSeek 联调，验证教师退回、本人求助、在途撤权与整改重提。
+
+2027-01-01，[8.4 督导、规划咨询与教师验收](./11-work-plan.md#stage-8-4-live)完成 DeepSeek 真实联调与开发自查。已验证风险去重、一次咨询、周报、组长改派、漏合并拦截、教师退回与重验归档。Git 取件使用本机夹具，供应商拒绝使用注入响应。
+
+2027-01-01，[8.5 协作回放与验证](./11-work-plan.md#stage-8-5-live)已在同一虚构项目完成五角色 DeepSeek 真实回放。四对独立复核完整覆盖，串行与两路并行均无失败，双路总墙钟耗时缩短 49.5%。[批次记录与复算](./local-development.md#stage-8-5)可离线核对。
+
+2027-01-01，[8.6 真实对照实验](./11-work-plan.md#stage-8-6-complete)已完成 18 组配对、54 份结果记录，84 次真实调用，48 份有效。按[统一清单](./study-rubric.md)人工核验和[复算质量与成本](./28-evaluation.md#offline)后置到论文撰写阶段。
+
+2027-01-01，[步骤 8 平台扩展](./11-work-plan.md#stage-8-platform)已完成结构换版、排期和平台适配开发自查。新镜像通过恢复演练，GitHub 专用私仓只读取件、换绑、解绑及历史回读通过。步骤 8 仍在进行，Gitee 真实联调后置，双平台身份、回调证据待补。
+
+2027-01-01，[步骤 9 管理员后端](./11-work-plan.md#stage-9-backend)已完成开发自查。26 个后台接口覆盖师生账号、授权、组织资料、智能体配置、监控用量、日志审计。后端 294 项、前端 53 项、构建、隔离升级和恢复通过。下一步接入 U13 管理页面，复验前后台隔离与操作流程。
 
 | 阶段 | 步骤 | 开发事项 | 状态 | 开发与验证 |
 | --- | --- | --- | --- | --- |
@@ -16,8 +28,8 @@
 | P0 | 05 | 开发与交付审查 | ✅ 已验收 | [运行](./local-development.md#stage-5) · [接口](./14-api-guide.md#stage-5) · [验证记录](./11-work-plan.md#stage-5) |
 | P0 | 06 | 督导与统计 | ✅ 已验收 | [运行](./local-development.md#stage-6) · [接口](./14-api-guide.md#stage-6) · [验证记录](./11-work-plan.md#stage-6) |
 | P0 | 07 | 项目验收与部署 | ✅ 已验收 | [运行](./local-development.md#stage-7) · [接口](./14-api-guide.md#stage-7) · [验证记录](./11-work-plan.md#stage-7-checks) |
-| P1 | 08 | 平台扩展与实验 | 待开始 | — |
-| P1 | 09 | 管理员后台 | 待开始 | — |
+| P1 | 08 | 智能体协作、平台扩展与实验 | 进行中 | [选题验收](./05-acceptance.md#topic-checks) · [协作验收](./05-acceptance.md#agent-checks) · [开发自查](./11-work-plan.md#stage-8) · [平台验证](./11-work-plan.md#stage-8-platform) · [实验核验](./28-evaluation.md#offline) |
+| P1 | 09 | 管理员后台 | 进行中 | [后端运行](./local-development.md#stage-9-backend) · [接口](./14-api-guide.md#admin) · [验证记录](./11-work-plan.md#stage-9-backend) |
 
 各步骤的验收范围、独立复验结果和跳过项见[工作计划与交接记录](./11-work-plan.md)。验收标准见[验收矩阵](./05-acceptance.md)。
 
@@ -25,13 +37,13 @@
 
 - 步骤 0 覆盖会话、授权、课程和项目读取、立项及审计回执。
 - 步骤 1 的[本地样例追问、规则复核与需求锁定](./11-work-plan.md#stage-1-sample)仅在演示模式开放。[DeepSeek 演示接入](./local-development.md#deepseek)支持两级额度计量，详见[真实追问、修订复审与用量复算](./11-work-plan.md#deepseek-live)。
-- 步骤 2 使用本地规则规划与派发，基于正式需求反查贡献，组长编辑后重审。
+- 步骤 2 默认使用本地规则规划与派发，基于正式需求反查贡献，组长编辑后重审。步骤 8.2 在[授权演示范围](./local-development.md#stage-8-2)支持真实规划和需求反查。
 - 步骤 3 支持单仓只读取件与 RustFS 快照。步骤 4 覆盖课程管理、成员交接与任务看板。
 - 步骤 5 支持任务辅助、报告原件、源码送审及教师复核。步骤 6 覆盖进度督导、贡献统计与文档中心。
 
 维护 Python 后端时，从 [应用工厂](../../backend/app/main.py) 查路由注册，再按[模块职责和事务边界](./10-engineering.md#backend-layout)定位代码。运行[后端单元测试与完整回归](./local-development.md#backend-regression)前先核对隔离环境。
 
-**现行设计为 [H2.3 · CR-011](./00-decisions.md#cr-011)**。按[需求](./01-srs.md)和[架构](./02-architecture.md)实施。P0 打通五个角色、一个真实 Git 平台、按 SHA 送审、DOCX/PDF 报告、[RustFS 对象存储](./06-operations.md#deployment)、文档中心和教师验收。P1 完成双平台实测、身份与推送、需求变更、申诉、Word 导出、三组评测和[管理员后台](./17-pages.md#u13)。P2 为扩展。
+**现行设计为 [H2.3](./00-decisions.md#cr-011)，实验按 [CR-012](./00-decisions.md#cr-012)、智能体协作按 [CR-013](./00-decisions.md#cr-013) 修订**。按[需求](./01-srs.md)和[架构](./02-architecture.md)实施。P0 打通五个角色、一个真实 Git 平台、按 SHA 送审、DOCX/PDF 报告、[RustFS 对象存储](./06-operations.md#deployment)、文档中心和教师验收。P1 按 [CR-014](./00-decisions.md#cr-014) 补充课程选题，完成五类智能体真实协作验证、双平台实测、身份与推送、需求变更、申诉、Word 导出、[三组对照与统一标准人工核验](./28-evaluation.md)和[管理员后台](./17-pages.md#u13)。P2 为扩展。
 
 ## 开工前
 

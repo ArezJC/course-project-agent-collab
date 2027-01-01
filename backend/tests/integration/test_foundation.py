@@ -14,7 +14,7 @@ from app.main import create_app
 from app.modules.auth import service as auth
 from app.modules.projects import repository as projects
 from tests.helpers import (
-    BODY, RUN, client, decision, edit_srs, pending_srs, run_command, sample_project, submit,
+    BODY, RUN, client, decision, edit_srs, pending_srs, run_command, sample_project, TOPIC, claim, write,
 )
 
 
@@ -90,18 +90,23 @@ def test_scopes(api, name, visible):
 
 
 def test_project_permission_and_validation(api):
+    teacher = client(api, "teacher")
+    ref = write(teacher, "/api/courses/1/topics", TOPIC).json()
     for name, status in [("admin", 404), ("former", 404), ("member", 403), ("teacher", 403)]:
-        assert submit(client(api, name), "blocked").status_code == status
+        assert claim(client(api, name), ref).status_code == status
     c = client(api, "leader")
-    assert submit(c, "second-course", {**BODY, "course_id": 2}).status_code == 403
-    assert c.post("/api/projects", json=BODY).status_code == 400
+    assert claim(c, ref, cid=2).status_code == 403
+    assert write(c, "/api/projects", BODY).status_code == 405
+    path = "/api/courses/1/topics"
+    assert teacher.post(path, json=TOPIC).status_code == 400
     for invalid in ({"title": " "}, {"title": "题"*161}, {"leader_id": 2}, {"course_id": True},
-                    {"initial_requirement": "字"*12001}):
-        assert submit(c, "invalid", {**BODY, **invalid}).status_code == 422
-    assert submit(c, "limits", {**BODY, "title": "题"*160, "initial_requirement": "字"*12000}).status_code == 201
+                    {"requirements": "字"*12001}, {"criteria": []}, {"criteria": [" "]},
+                    {"deadline": "2025-01-01"}, {"deadline": "2020-01-01T12:00:00Z"}):
+        assert write(teacher, path, {**TOPIC, **invalid}).status_code == 422
+    assert write(teacher, path, {**TOPIC, "title": "题"*160, "requirements": "字"*12000}).status_code == 201
 
 
-@pytest.mark.parametrize("path", ["/api/auth/login", "/api/projects"])
+@pytest.mark.parametrize("path", ["/api/auth/login", "/api/courses/1/proposals"])
 def test_json_errors(api, path):
     c = client(api, "leader")
     for content_type, body, status, code in (
@@ -117,41 +122,43 @@ def test_json_errors(api, path):
 
 def test_two_sessions_same_command(api, engine):
     clients = [client(api, "leader"), client(api, "leader")]
+    ref = write(client(api, "teacher"), "/api/courses/1/topics", {**TOPIC, "title": " 并发课程实验 "}).json()
     barrier = Barrier(2)
     key = uuid4().hex
 
     def send(c):
         barrier.wait(timeout=10)
-        return submit(c, key)
+        return claim(c, ref, key)
 
     with ThreadPoolExecutor(2) as pool:
         a, b = pool.map(send, clients)
     assert a.status_code == b.status_code == 201 and a.json() == b.json()
-    pid = a.json()["id"]
+    pid = a.json()["project_id"]
     c = clients[0]
     detail = c.get(f"/api/projects/{pid}").json()
-    assert detail["stage"] == "REQUIREMENT" and detail["title"] == "课程实验"
+    assert detail["stage"] == "REQUIREMENT" and detail["title"] == "并发课程实验"
     assert detail["members"][0]["role"] == "LEADER" and detail["members"][0]["id"] == 1
     assert len(detail["activity"]) == 1
-    assert submit(c, key, {**BODY, "title": "课程实验"}).json() == a.json()
-    assert submit(c, key, {**BODY, "title": "其他"}).status_code == 409
+    assert claim(c, ref, key).json() == a.json()
+    assert claim(c, {**ref, "version": 2}, key).status_code == 409
     with engine.begin() as db:
-        assert db.scalar(text("SELECT COUNT(*) FROM projects WHERE title='课程实验'")) == 1
-        assert db.scalar(text("SELECT COUNT(*) FROM command_receipts WHERE project_id=:p"), {"p": pid}) == 1
+        assert db.scalar(text("SELECT COUNT(*) FROM projects WHERE title='并发课程实验'")) == 1
+        assert db.scalar(text("SELECT COUNT(*) FROM team_receipts WHERE actor_id=1 AND operation='claim:1' AND result->>'$.project_id'=:p"), {"p": pid}) == 1
         db.execute(text("UPDATE project_members SET active=0 WHERE project_id=:p"), {"p": pid})
-    assert submit(c, key).status_code == 404
+    assert claim(c, ref, key).status_code == 404
     assert c.get(f"/api/projects/{pid}").status_code == 404
-    assert submit(client(api, "peer"), key).json()["id"] != pid
+    assert claim(client(api, "peer"), ref, key).json()["project_id"] != pid
 
 
 def test_revoked_permission(api, engine):
     c = client(api, "leader")
-    result = submit(c, "permission")
+    ref = write(client(api, "teacher"), "/api/courses/1/topics", TOPIC).json()
+    result = claim(c, ref, "permission")
     assert result.status_code == 201
     with engine.begin() as db:
         db.execute(text("UPDATE course_enrollments SET can_create=0 WHERE user_id=1 AND course_id=1"))
     try:
-        assert submit(c, "permission").status_code == 403
+        assert claim(c, ref, "permission").status_code == 403
     finally:
         with engine.begin() as db:
             db.execute(text("UPDATE course_enrollments SET can_create=1 WHERE user_id=1 AND course_id=1"))
@@ -170,14 +177,14 @@ def test_rollback(api, engine, monkeypatch):
         insert(*args)
         raise RuntimeError("injected failure before receipt")
 
-    body = {**BODY, "title": "验证事务回滚"}
+    ref = write(client(api, "teacher"), "/api/courses/1/topics", {**TOPIC, "title": "验证事务回滚"}).json()
     with monkeypatch.context() as patch:
         patch.setattr(projects, "insert_project", fail)
-        assert submit(c, "rollback", body).status_code == 500
+        assert claim(c, ref, "rollback").status_code == 500
     with engine.connect() as db:
         assert db.scalar(text("SELECT COUNT(*) FROM projects WHERE title='验证事务回滚'")) == 0
-        assert db.scalar(text("SELECT COUNT(*) FROM command_receipts WHERE request_key='rollback'")) == 0
-    assert submit(c, "rollback", body).status_code == 201
+        assert db.scalar(text("SELECT COUNT(*) FROM team_receipts WHERE request_key='rollback'")) == 0
+    assert claim(c, ref, "rollback").status_code == 201
 
 
 @pytest.mark.parametrize("table,scope", [

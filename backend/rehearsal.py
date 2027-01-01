@@ -17,7 +17,7 @@ from uuid import uuid4
 import httpx
 
 from tests.delivery_files import docx
-from tests.helpers import decision, pending_srs, run_command
+from tests.helpers import TOPIC, claim, decision, pending_srs, run_command
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
@@ -35,6 +35,7 @@ store = storage()
 with database().connect() as conn:
     indexes = conn.execute(text('''
         SELECT project_id,object_key,size_bytes,sha256 FROM submissions
+        UNION ALL SELECT project_id,object_key,size_bytes,sha256 FROM appeals
         UNION ALL SELECT project_id,object_key,size_bytes,sha256 FROM verification_snapshots
         UNION ALL SELECT project_id,object_key,size_bytes,sha256 FROM acceptance_rounds WHERE job_id IS NOT NULL
     ''')).all()
@@ -53,6 +54,13 @@ if mode == 'backup':
 """
 INVENTORY = """
 SELECT version_num FROM alembic_version;
+SELECT id,role,version,auth_version,active,credential_ready,can_create_course,college_id,class_id FROM users ORDER BY id;
+SELECT id,code,active,version FROM colleges ORDER BY id;
+SELECT role_code,version FROM agent_config_heads ORDER BY 1;
+SELECT role_code,version,model_id,max_input_tokens,max_output_tokens,timeout_ms FROM agent_config_versions ORDER BY 1,2;
+SELECT run_id,role_code,version FROM run_agent_configs ORDER BY 1,2;
+SELECT id,actor_id,action,target_id,result,reason_code,before_version,after_version FROM admin_audit_events ORDER BY id;
+SELECT actor_id,action,HEX(body_hash),target_id,version FROM admin_command_receipts ORDER BY 1,2,3;
 SELECT project_id,user_id,role FROM project_members WHERE active=1 ORDER BY 1,2;
 SELECT project_id,task_id,status,task_version FROM tasks ORDER BY 1,2;
 SELECT id,status FROM workflow_gates ORDER BY 1;
@@ -60,6 +68,12 @@ SELECT id,status,attempt_no,lease_until FROM snapshot_jobs ORDER BY 1;
 SELECT run_id,attempt_no,state,reserved FROM model_attempts ORDER BY 1,2;
 SELECT id,kind,SHA2(markdown,256) FROM documents ORDER BY 1;
 SELECT id,stage_version,decision FROM acceptance_rounds ORDER BY 1;
+SELECT project_id,binding_version,delivery,HEX(digest),member_id FROM repository_pushes ORDER BY 1,2,3;
+SELECT id,submission_id,review_round,status FROM appeals ORDER BY 1;
+SELECT id,status FROM requirement_changes ORDER BY 1;
+SELECT id,version,SHA2(criteria,256) FROM course_topics ORDER BY 1,2;
+SELECT id,version,status,reviewer FROM topic_proposals ORDER BY 1,2;
+SELECT project_id,version,SHA2(snapshot,256) FROM project_origins ORDER BY 1;
 """
 
 
@@ -114,8 +128,17 @@ def post(c: httpx.Client, path: str, **body) -> dict:
     return c.post(path, json=body, headers={"Idempotency-Key": uuid4().hex}).raise_for_status().json()
 
 
-def dispatch(c: httpx.Client, count: int):
-    pid, p, gate = pending_srs(c)
+def publish_topic(teacher: httpx.Client) -> dict:
+    return post(teacher, "/api/courses/1/topics", **{**TOPIC, "title": "预约样例"})
+
+
+def pending_topic(c: httpx.Client, teacher: httpx.Client):
+    pid = claim(c, publish_topic(teacher)).raise_for_status().json()["project_id"]
+    return pending_srs(c, pid, ("C1", "C2"))
+
+
+def dispatch(c: httpx.Client, count: int, teacher: httpx.Client):
+    pid, p, gate = pending_topic(c, teacher)
     decision(c, p, gate).raise_for_status()
     run_command(c, pid, "plan", action="GENERATE_PLAN").raise_for_status()
     plan, = c.get(p+"/gates").json()
@@ -136,29 +159,67 @@ def dispatch(c: httpx.Client, count: int):
 
 def recovery(source: Stack, dist: Path, *, interactive: bool = False) -> None:
     with source.login() as c, source.login("teacher") as teacher:
-        _, pending, gate = pending_srs(c)
-        p, plan = dispatch(c, 1)
+        _, pending, gate = pending_topic(c, teacher)
+        p, plan = dispatch(c, 1, teacher)
         task = p+"/tasks/T1"
-        post(c, task+"/start", task_version=1)
+        if not interactive:
+            info = c.get(p).json()
+            url = p+"/requirement-changes"
+            cid = post(c, url, requirement_version=info["requirement_version"],
+                       plan_version=info["planning"]["version"], item_id="A2", kind="PROMPT",
+                       replacement="该时段已被预约", reason="统一文案")["change_id"]
+            post(c, url+f"/{cid}/decision", decision="ACCEPT", impact=["T1"])
+            assert c.get(p).json()["requirement_version"] == 2
+        post(c, task+"/start", task_version=1 if interactive else 2)
         raw = docx("环境", "本机演练")
-        sid = c.post(task+"/submissions", data={"task_version": "2"},
+        sid = c.post(task+"/submissions", data={"task_version": "2" if interactive else "3"},
                      files={"file": ("report.docx", raw, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
                      headers={"Idempotency-Key": uuid4().hex}).raise_for_status().json()["submission_id"]
         for _ in range(40):
             if c.get(task+"/submissions").json()["rounds"][0]["review_status"] == "INCONCLUSIVE":
                 break
             time.sleep(.25)
-        post(teacher, f"{task}/submissions/{sid}/review-decisions", review_round=1, decision="PASS",
-             reason="材料完整", evidence_ids=[f"E{sid}"])
+        sub = f"{task}/submissions/{sid}"
+        evidence = [f"E{sid}"]
+        if not interactive:
+            post(teacher, sub+"/review-decisions", review_round=1, decision="FAIL",
+                 reason="请补充复现步骤", evidence_ids=evidence)
+            note = "实验室样例，重复预约显示占用"
+            aid = post(c, sub+"/appeals", task_version=5, review_round=1, reason="补证",
+                       evidence=note)["appeal_id"]
+            appeal = sub+f"/appeals/{aid}"
+            post(teacher, appeal+"/decision", decision="ACCEPT", reason="核查原件及补证")
+            evidence.append(f"AP{aid}")
+            for _ in range(40):
+                if c.get(sub).json()["review_status"] == "INCONCLUSIVE":
+                    break
+                time.sleep(.25)
+        post(teacher, sub+"/review-decisions", review_round=1 if interactive else 2,
+             decision="PASS", reason="材料完整", evidence_ids=evidence)
         rid = post(c, p+"/acceptance-rounds", stage_version=c.get(p).json()["stage_version"])["acceptance_round_id"]
         qa = p+f"/acceptance-rounds/{rid}"
         snapshot = teacher.get(qa).json()
-        docs = [f"{p}/documents/{d['id']}/download" for d in c.get(p+"/documents").json()]
+        publications = c.get(p+"/documents").json()
+        docs = [f"{p}/documents/{d['id']}/download" for d in publications]
+        docs.extend(path+"?format=docx" for path, doc in zip(docs.copy(), publications, strict=True)
+                    if doc["word_available"])
+        if not interactive:
+            assert sum(d["word_available"] for d in publications) >= 4
         originals = [c.get(path).raise_for_status().content for path in docs]
     if interactive:
         print(f"本机演示 {source.origin} · 教师待验收项目 {p}", flush=True)
         input("按回车释放本次演示资源")
         return
+    with source.login("admin") as admin:
+        org = post(admin, "/api/admin/colleges", code="TEST", name="演练学院")
+        post(admin, "/api/admin/users", username="drill_teacher", display_name="演练教师",
+             role="TEACHER", college_id=org["id"])
+        url = "/api/admin/agents/req_analyst"
+        old = admin.get(url).raise_for_status().json()
+        body = {k: old[k] for k in ("instruction_version", "model_id", "max_input_tokens", "max_output_tokens")}
+        headers = {"Idempotency-Key": uuid4().hex, "If-Match": old["resource_etag"]}
+        body.update(timeout_ms=35000, reason="验证恢复")
+        published = admin.post(url+"/versions", json=body, headers=headers).raise_for_status().json()
     source.compose("stop", "web", "api")
     inventory = source.sql(INVENTORY)
     # 停写期间一并保存会话表结构，排除全部会话行。恢复时无需再访问源库。
@@ -183,15 +244,23 @@ def recovery(source: Stack, dist: Path, *, interactive: bool = False) -> None:
         assert inventory == target.sql(INVENTORY)
         target.objects("restore", objects)
         target.up()
+        with target.login("admin") as admin:
+            assert admin.get(url).raise_for_status().json() == published
+            assert admin.post(url+"/versions", json=body, headers=headers).raise_for_status().json() == published
+            assert admin.get("/api/admin/users").json()["items"][0]["active"] is False
+            assert admin.get("/api/admin/audit-events?result=SUCCESS").json()["items"]
+        print("平台账号、配置历史、审计与发布回执恢复通过", flush=True)
         with target.login() as c:
             assert c.get(pending+"/gates").json() == [gate]
             assert c.get(qa).json() == snapshot
+            assert c.get(p).json()["origin"] == info["origin"]
             assert c.get(p+f"/artifacts/{sid}").content == raw
+            assert c.get(appeal+"/evidence").raise_for_status().text == note
             assert originals == [c.get(path).raise_for_status().content for path in docs]
             decision(c, p, plan, "dispatch").raise_for_status()
             assert len(c.get(p+"/tasks").json()) == 1
-            assert len(c.get(p+"/documents").json()) == len(originals)
-        print(f"配套恢复完成，重登、原件、派发重放和 {len(docs)} 份导出重建通过，耗时 {time.monotonic()-start:.1f}s", flush=True)
+            assert c.get(p+"/documents").json() == publications
+        print(f"配套恢复完成，重登、原件与补证、派发重放和 {len(docs)} 份导出重建通过，耗时 {time.monotonic()-start:.1f}s", flush=True)
         target.objects("corrupt")
         with target.login("teacher") as teacher:
             result = teacher.post(qa+"/decision", headers={"Idempotency-Key": uuid4().hex}, json={
@@ -203,16 +272,16 @@ def recovery(source: Stack, dist: Path, *, interactive: bool = False) -> None:
         print("已验证损坏原件阻止归档", flush=True)
 
 
-def sample(client: httpx.Client, path: str, count: int) -> list[list[float | None]]:
+def sample(client: httpx.Client, path: str, topics: list[dict]) -> list[list[float | None]]:
     rows = []
-    for _ in range(count):
+    for topic in topics:
         row = [None] * 4
         try:
             start = time.perf_counter()
             assert len(client.get(path+"/tasks").raise_for_status().json()) == 20
             row[0] = (time.perf_counter()-start)*1000
             start = time.perf_counter()
-            pid = post(client, "/api/projects", course_id=1, title="虚构样例", initial_requirement="学生预约设备")["id"]
+            pid = claim(client, topic).raise_for_status().json()["project_id"]
             row[1] = (time.perf_counter()-start)*1000
             start = time.perf_counter()
             run = run_command(client, pid, uuid4().hex)
@@ -236,6 +305,7 @@ def load(stack: Stack) -> None:
     """三个计时轮次，每轮十名虚构组长各执行十组串联请求。"""
     users = [f"drill{i}" for i in range(10)]
     with ExitStack() as resources, ThreadPoolExecutor(max_workers=10) as pool:
+        teacher = resources.enter_context(stack.login("teacher"))
         teams = []
         for name in users:
             stack.sql(f"""
@@ -244,10 +314,11 @@ def load(stack: Stack) -> None:
                 INSERT INTO course_enrollments(course_id,user_id,can_create) VALUES(1,LAST_INSERT_ID(),1);
             """)
             c = resources.enter_context(stack.login(name))
-            teams.append((c, dispatch(c, 20)[0]))
+            teams.append((c, dispatch(c, 20, teacher)[0]))
         passed = True
         for number in range(4):
-            futures = [pool.submit(sample, client, path, 10 if number else 1) for client, path in teams]
+            topics = [publish_topic(teacher) for _ in range(10 if number else 1)]
+            futures = [pool.submit(sample, client, path, topics) for client, path in teams]
             rows = [row for future in futures for row in future.result()]
             for i, (label, threshold) in enumerate(zip(("任务读取", "立项", "受理", "SSE"),
                                                        (500, 500, 1000, 2000), strict=True)):
@@ -265,12 +336,13 @@ def upgrade(stack: Stack) -> None:
     stack.compose("up", "-d", "--wait", "db", "files")
     stack.compose("run", "--rm", "-T", "--no-deps", "api", "python", "-c", """
 from server import Config, command, database, seed
-command.upgrade(Config("alembic.ini"), "0009_progress")
+command.upgrade(Config("alembic.ini"), "0010_acceptance")
 seed(database(), compose=True)
 """)
-    assert stack.sql("SELECT version_num FROM alembic_version").strip() == b"0009_progress"
+    assert stack.sql("SELECT version_num FROM alembic_version").strip() == b"0010_acceptance"
     before = stack.sql("SELECT id,title,stage,stage_version FROM projects ORDER BY id")
     stack.sql("""
+        INSERT INTO browser_sessions VALUES (RANDOM_BYTES(32),1,UTC_TIMESTAMP()+INTERVAL 1 HOUR);
         INSERT INTO repository_bindings VALUES (1,1,1,'sample/course','main',0,UTC_TIMESTAMP());
         INSERT INTO snapshot_jobs(project_id,actor_id,binding_version,stage_version,member_version,
             branch,sha,request_key,body_hash,created_at,status,attempt_no,lease_until)
@@ -289,8 +361,12 @@ seed(database(), compose=True)
     """)
     stack.up()
     for _ in range(2):
-        assert stack.sql("SELECT version_num FROM alembic_version").strip() == b"0010_acceptance"
+        assert stack.sql("SELECT version_num FROM alembic_version").strip() == b"0013_admin"
         assert stack.sql("SELECT id,title,stage,stage_version FROM projects ORDER BY id") == before
+        assert stack.sql("SELECT COUNT(*) FROM browser_sessions").strip() == b"0"
+        assert stack.sql("SELECT COUNT(*) FROM users WHERE can_create_course AND role='TEACHER'").strip() == b"2"
+        assert stack.sql("SELECT COUNT(*) FROM agent_config_heads").strip() == b"5"
+        assert stack.sql("SELECT COUNT(*) FROM run_agent_configs").strip() == b"0"
         assert stack.sql("SELECT status,error_code,active_slot FROM snapshot_jobs").strip() == b"FAILED\tTIMEOUT\tNULL"
         assert stack.sql("SELECT state,reserved FROM model_attempts").strip() == b"UNKNOWN\t100"
         assert stack.sql("SELECT reserved FROM model_budgets").split() == [b"100", b"100"]
@@ -298,7 +374,18 @@ seed(database(), compose=True)
         if _ == 0:
             stack.compose("stop", "web", "api")
             stack.up()
-    print("0009 → 0010 升级及再次重启，项目不变、过期槽释放、未知调用保持双层占额，无重复尝试")
+    stack.compose("stop", "web", "api")
+    stack.compose("run", "--rm", "-T", "--no-deps", "api", "python", "-c", """
+from server import Config, command
+command.downgrade(Config("alembic.ini"), "0011_revisions")
+""")
+    assert stack.sql("SELECT version_num FROM alembic_version").strip() == b"0011_revisions"
+    assert stack.sql("SELECT id,title,stage,stage_version FROM projects ORDER BY id") == before
+    stack.up()
+    assert stack.sql("SELECT version_num FROM alembic_version").strip() == b"0013_admin"
+    assert stack.sql("SELECT COUNT(*) FROM project_origins").strip() == b"0"
+    print("0013 回退至 0011 后再升级，旧项目无伪造来源")
+    print("0010 → 0013 升级及再次重启，项目不变、过期槽释放、未知调用保持双层占额，无重复尝试")
 
 
 def main() -> None:
