@@ -16,7 +16,7 @@
 
 [步骤 8](./docs/development/11-work-plan.md#stage-8-agents)使用 LangGraph 编排五类智能体。虚构预约案例已分别验证[需求和规划](./docs/development/11-work-plan.md#stage-8-2-live)、[审查和开发辅助](./docs/development/11-work-plan.md#stage-8-3-live)、[督导、规划咨询与教师验收](./docs/development/11-work-plan.md#stage-8-4-live)。[五角色协作回放](./docs/development/11-work-plan.md#stage-8-5-live)已在同一虚构项目完成开发自查。[对照实验](./docs/development/11-work-plan.md#stage-8-6-complete)已完成真实采集，人工核验留至论文阶段。[开发期变更](./docs/development/14-api-guide.md#stage-8-platform)可预览需求及任务增删、重验范围和排期影响。小组通过 GitHub 或 Gitee 绑定仓库，按提交版本送审源码，报告支持 DOCX 与 PDF。教师结合任务证据与集成结果进行验收。
 
-[H2.1 设计变更](./docs/development/00-decisions.md#cr-009)将系统管理后台纳入 P1。教师和学生使用前台。仅系统管理员可维护师生账号、平台权限、院系资料与智能体配置，查看监控、用量、系统日志和操作审计。[管理员后端](./docs/development/14-api-guide.md#admin)已提供六类管理接口，[本地验证与凭据初始化](./docs/development/local-development.md#stage-9-backend)使用隔离环境。U13 管理页面仍待接入。
+[H2.1 设计变更](./docs/development/00-decisions.md#cr-009)将系统管理后台纳入 P1。教师和学生使用前台。仅系统管理员可维护师生账号、平台权限、院系资料与智能体配置，查看监控、用量、系统日志和操作审计。[管理员后端](./docs/development/14-api-guide.md#admin)已提供六类管理接口，[本地验证与凭据初始化](./docs/development/local-development.md#stage-9-backend)使用隔离环境。[U13 管理工作区](./docs/development/local-development.md#stage-9-ui)按会话身份分流，包含账号、授权、基础资料、智能体配置、监控和审计六个页签。
 
 [H2.3 文件存储设计](./docs/development/00-decisions.md#cr-011)在 P0 引入 RustFS，保存报告原件、送审与验收快照和文档导出文件。MySQL 管理业务状态、版本与证据索引。步骤 0 的本地演示仍只需 MySQL。
 

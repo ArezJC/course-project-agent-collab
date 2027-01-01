@@ -16,7 +16,9 @@
 
 2027-01-01，[步骤 8 平台扩展](./11-work-plan.md#stage-8-platform)已完成结构换版、排期和平台适配开发自查。新镜像通过恢复演练，GitHub 专用私仓只读取件、换绑、解绑及历史回读通过。步骤 8 仍在进行，Gitee 真实联调后置，双平台身份、回调证据待补。
 
-2027-01-01，[步骤 9 管理员后端](./11-work-plan.md#stage-9-backend)已完成开发自查。26 个后台接口覆盖师生账号、授权、组织资料、智能体配置、监控用量、日志审计。后端 294 项、前端 53 项、构建、隔离升级和恢复通过。下一步接入 U13 管理页面，复验前后台隔离与操作流程。
+2027-01-01，[步骤 9 管理员后端](./11-work-plan.md#stage-9-backend)已完成开发自查。26 个后台接口覆盖师生账号、授权、组织资料、智能体配置、监控用量、日志审计。后端 294 项、前端 53 项、构建、隔离升级和恢复通过。
+
+2027-01-01，[步骤 9 U13 管理工作区](./11-work-plan.md#stage-9-ui)和前后台登录分流通过开发自查。前端 62 项、后端 294 项、生产构建及恢复演练通过。六页签已在 Chrome 四种宽度下走查，覆盖跨身份拒绝、版本冲突、故障恢复和会话清理。下一步冻结步骤 9 候选，安排独立 QA 与审核。步骤 8、9 均未计入整步验收。
 
 | 阶段 | 步骤 | 开发事项 | 状态 | 开发与验证 |
 | --- | --- | --- | --- | --- |
@@ -29,7 +31,7 @@
 | P0 | 06 | 督导与统计 | ✅ 已验收 | [运行](./local-development.md#stage-6) · [接口](./14-api-guide.md#stage-6) · [验证记录](./11-work-plan.md#stage-6) |
 | P0 | 07 | 项目验收与部署 | ✅ 已验收 | [运行](./local-development.md#stage-7) · [接口](./14-api-guide.md#stage-7) · [验证记录](./11-work-plan.md#stage-7-checks) |
 | P1 | 08 | 智能体协作、平台扩展与实验 | 进行中 | [选题验收](./05-acceptance.md#topic-checks) · [协作验收](./05-acceptance.md#agent-checks) · [开发自查](./11-work-plan.md#stage-8) · [平台验证](./11-work-plan.md#stage-8-platform) · [实验核验](./28-evaluation.md#offline) |
-| P1 | 09 | 管理员后台 | 进行中 | [后端运行](./local-development.md#stage-9-backend) · [接口](./14-api-guide.md#admin) · [验证记录](./11-work-plan.md#stage-9-backend) |
+| P1 | 09 | 管理员后台 | 进行中 | [后端运行](./local-development.md#stage-9-backend) · [接口](./14-api-guide.md#admin) · [后端验证](./11-work-plan.md#stage-9-backend) · [U13 走查](./11-work-plan.md#stage-9-ui) · [实测图](./ui-v1/README.md#u13-admin) |
 
 各步骤的验收范围、独立复验结果和跳过项见[工作计划与交接记录](./11-work-plan.md)。验收标准见[验收矩阵](./05-acceptance.md)。
 

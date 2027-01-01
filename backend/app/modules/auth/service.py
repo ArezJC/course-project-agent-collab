@@ -24,8 +24,9 @@ def verify_password(user, password) -> None:
 
 
 def public_session(user, token, demo) -> dict:
-    return {"user": {k: user[k] for k in ("id", "username", "display_name", "role")},
-            "csrf_token": csrf(token), "demo": demo}
+    profile = {k: user[k] for k in ("id", "username", "display_name", "role")}
+    profile["can_create_course"] = user["role"] == "TEACHER" and bool(user["can_create_course"])
+    return {"user": profile, "csrf_token": csrf(token), "demo": demo}
 
 
 def token_of(request: Request) -> str:

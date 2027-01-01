@@ -3,7 +3,7 @@ import { ref,onMounted } from "vue"
 import * as api from "./api"
 import { t,language } from "./ui"
 
-const props=defineProps<{pid?:number}>()
+const props=defineProps<{pid:number}>()
 const emit=defineEmits<{expired:[]}>()
 const usage=ref<api.Usage>(),roles=ref<Record<string,string>>(),error=ref(false),busy=ref(false)
 async function load(){
@@ -12,7 +12,7 @@ async function load(){
   usage.value=roles.value=undefined
   try{
     const [data,agents]=await Promise.all([
-      api.request(props.pid?"/api/projects/"+props.pid+"/usage":"/api/admin/usage",api.usage),
+      api.request("/api/projects/"+props.pid+"/usage",api.usage),
       api.request("/api/agents",api.versions)])
     usage.value=data
     roles.value=agents.versions
@@ -25,7 +25,7 @@ onMounted(load)
 </script>
 <template>
   <section>
-    <h3>{{pid?t("项目模型用量","Project usage"):t("平台模型用量","Platform usage")}}
+    <h3>{{t("项目模型用量","Project usage")}}
       <button :disabled="busy" @click="load">{{t("刷新","Refresh")}}</button>
     </h3>
     <p v-if="error" role="alert">{{t("用量暂不可用","Usage unavailable")}}</p>

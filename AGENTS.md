@@ -99,8 +99,10 @@
 
 离线验证使用 `uv run --directory backend --frozen python -m pytest -q tests/unit/test_impact.py tests/unit/test_gitee.py`，完整回归覆盖任务增删、旧版证据、两平台推送和模拟身份核验。
 
-## 管理员后端
+## 管理员后台
 
 [步骤 9](docs/development/local-development.md#stage-9-backend)的管理面位于 `backend/app/modules/admin/`，迁移为 `0013_admin`。按[后台契约](docs/development/14-api-guide.md#admin)复验 TC-41～47，运行后端完整回归以及隔离 upgrade、recovery。不要在已有业务库直接试跑迁移或初始化账号。
 
 初始化只用本地交互命令 `uv run --directory backend --frozen python -m app.modules.admin.credentials --help` 查看参数。禁止从 HTTP、命令行参数或日志传递口令。新增运行受理入口须同事务调用 `app.agents.versions.pin`，后续只读已绑定版本，仍需复核当前授权。
+
+[U13 前端](docs/development/local-development.md#stage-9-ui)在 `frontend/src/admin/`。App.vue 只按已校验会话分流。后台请求共用 api.ts，运行时响应校验、筛选参数和请求键见 admin/contracts.ts。前端测试及构建沿用根目录命令，浏览器验收另查六个页签、权限变化、版本冲突、窄屏和主题。仅保存语言与主题偏好。

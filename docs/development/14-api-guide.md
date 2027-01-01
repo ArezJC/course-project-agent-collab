@@ -64,7 +64,7 @@ P1 登录和 `GET auth/me` 返回当前用户的 `can_create_course`，供前台
 | 路径（前缀 /api） | 请求与结果 |
 | --- | --- |
 | GET auth/config | 返回 demo 标志。仅隔离演示环境注册 POST auth/demo/{username}，限有效演示用户 |
-| POST auth/login、GET auth/me | 登录提交 username、password。返回 user（id、username、display_name、role）、csrf_token 和 demo。服务端会话有效期 8 小时，凭据使用 HttpOnly、SameSite=Strict Cookie，标准环境启用 Secure |
+| POST auth/login、GET auth/me | 登录提交 username、password。返回 user（id、username、display_name、role、can_create_course）、csrf_token 和 demo。服务端会话有效期 8 小时，凭据使用 HttpOnly、SameSite=Strict Cookie，标准环境启用 Secure |
 | POST auth/logout | 注销并清除会话 Cookie，成功返回 204 |
 | GET courses、GET projects | 均返回授权范围内的数组。课程包含 id、name、term、can_create。项目可用 course_id 筛选，返回 id、course_id、title、project_role、stage、stage_version |
 | GET projects/{id}、GET projects/{id}/members | 详情增加 initial_requirement、members、activity、actions 和 requirement_version。当前只读成员，正式需求引用为空。不可见返回 404 |

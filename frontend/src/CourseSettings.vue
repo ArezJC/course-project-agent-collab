@@ -64,7 +64,7 @@ onMounted(()=>perform(load,false))
         <ElButton native-type="submit" type="primary">{{t("保存画像","Save profile")}}</ElButton>
       </form>
       <template v-if="teacher">
-        <form @submit.prevent="perform(create,false)">
+        <form v-if="session.user.can_create_course" @submit.prevent="perform(create,false)">
           <label>{{t("课程名称","Course name")}}<input required maxlength="160" v-model.trim="name"></label>
           <label>{{t("学期","Term")}}<input required maxlength="40" v-model.trim="term"></label>
           <ElButton native-type="submit">{{t("创建课程","Create course")}}</ElButton>

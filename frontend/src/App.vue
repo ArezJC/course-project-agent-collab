@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from "vue"
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from "vue"
 import { Sunny, Moon, HomeFilled, School, SwitchButton, Monitor, FolderOpened, DataAnalysis, ArrowRight } from "@element-plus/icons-vue"
 import * as api from "./api"
 import { language, theme, t, label } from "./ui"
+import { destination, type Tab } from "./admin/contracts"
 import Login from "./Login.vue"
 import Lobby from "./Lobby.vue"
 import NewProject from "./NewProject.vue"
 import Overview from "./Overview.vue"
 
+const AdminWorkspace=defineAsyncComponent(()=>import("./admin/Workspace.vue"))
+const tab=ref<Tab>("users"),sessionGeneration=ref(0)
 const overview=ref<InstanceType<typeof Overview>>()
 const user=ref<api.Session>(),demo=ref(false),loading=ref(true),error=ref("")
 const courses=ref<api.Course[]>([]),projects=ref<api.Project[]>([])
@@ -29,6 +32,7 @@ const home=computed(()=>user.value?.user.role==="ADMIN"?t("平台管理","Admini
 function clear(){
   next()
   user.value=undefined
+  tab.value="users"
   courses.value=[]
   selected.value=0
   projects.value=[]
@@ -48,6 +52,24 @@ function path(pid:number){
 }
 async function open(pid=0,cid=selected.value,revalidate=false){
   if(signingOut.value || !user.value) return
+  const target=destination(user.value.user.role,location.hash)
+  if(target.tab){
+    next()
+    tab.value=target.tab
+    history.replaceState(null,"","#admin/"+target.tab)
+    loading.value=false
+    error.value=""
+    return
+  }
+  if(target.denied){
+    next()
+    detail.value=undefined
+    create.value=false
+    path(0)
+    loading.value=false
+    denied("")
+    return
+  }
   const fresh=next()
   // 恢复焦点时保留同一问题下尚未发送的回答。版本或身份变化后重新挂载。
   const keep=revalidate && detail.value?.id===pid
@@ -86,6 +108,7 @@ async function open(pid=0,cid=selected.value,revalidate=false){
 }
 function signed(session:api.Session,notify=false){
   if(notify) sessionChanges.postMessage("changed")
+  sessionGeneration.value++
   user.value=session
   open(route())
 }
@@ -107,6 +130,7 @@ async function restore(){
   }
 }
 function back(){
+  if(user.value?.user.role==="ADMIN") path(0)
   if(!form.value || form.value.leave()) open()
 }
 async function logout(){
@@ -152,7 +176,8 @@ async function verifySession(){
   try {
     const current=await api.request("/api/auth/me",api.session)
     if(previous!==user.value || signingOut.value) return
-    if(current.csrf_token===previous.csrf_token && current.user.role===previous.user.role){
+    if(current.csrf_token===previous.csrf_token && current.user.role===previous.user.role &&
+       current.user.can_create_course===previous.user.can_create_course){
       if(detail.value) await open(detail.value.id,selected.value,true)
       return
     }
@@ -168,11 +193,13 @@ onMounted(()=>{
   restore()
   window.addEventListener("hashchange",navigate)
   window.addEventListener("focus",verifySession)
+  window.addEventListener("pageshow",verifySession)
 })
 onBeforeUnmount(()=>{
   sessionChanges.close()
   window.removeEventListener("hashchange",navigate)
   window.removeEventListener("focus",verifySession)
+  window.removeEventListener("pageshow",verifySession)
 })
 async function start(){
   create.value=true
@@ -231,6 +258,8 @@ async function start(){
         <small v-if="rid">{{t("请求编号","Request ID")}} {{rid}}</small>
         <button @click="open(route())">{{error==="denied"?home:t("重试","Retry")}}</button>
       </div>
+      <AdminWorkspace v-else-if="user.user.role==='ADMIN'" :key="sessionGeneration" :tab="tab" :csrf="user.csrf_token"
+        @expired="clear"/>
       <NewProject v-else-if="create" ref="form" :course="course!" :teacher="user.user.role==='TEACHER'" :csrf="user.csrf_token"
         @cancel="back" @created="open" @expired="clear" @denied="denied"/>
       <Overview ref="overview" v-else-if="detail" :demo="user.demo" :uid="user.user.id" :project="detail" :csrf="user.csrf_token"

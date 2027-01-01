@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ElButton } from "element-plus"
 import { Plus, Reading, Document, ArrowRight, School } from "@element-plus/icons-vue"
-import UsagePanel from "./UsagePanel.vue"
 import CourseSettings from "./CourseSettings.vue"
 import type { Course, Project, Account, Session } from "./api"
 import { t,label } from "./ui"
@@ -11,14 +10,12 @@ defineEmits<{expired:[],select:[id:number],open:[id:number],create:[]}>()
 </script>
 <template>
   <div class="title">
-    <h1>{{ role==="ADMIN"?t("平台管理","Administration"):t("课程与项目","Courses & projects") }}</h1>
-    <ElButton v-if="course && role!=='ADMIN'" type="primary" :icon="Plus" @click="$emit('create')">{{role==="TEACHER"?t("发布与审核选题","Manage topics"):t("选题与立项","Course topics")}}</ElButton>
+    <h1>{{ t("课程与项目","Courses & projects") }}</h1>
+    <ElButton v-if="course" type="primary" :icon="Plus" @click="$emit('create')">{{role==="TEACHER"?t("发布与审核选题","Manage topics"):t("选题与立项","Course topics")}}</ElButton>
   </div>
-  <CourseSettings v-if="role!=='ADMIN'" :key="course?.id" :cid="course?.id ?? 0" :session="session"
+  <CourseSettings :key="course?.id" :cid="course?.id ?? 0" :session="session"
     @created="$emit('select',$event)" @expired="$emit('expired')"/>
-  <section v-if="role==='ADMIN'" class="card"><UsagePanel v-if="session.demo" @expired="$emit('expired')"/>
-    <p v-else>{{t("平台汇总暂不可用","Platform summary unavailable")}}</p></section>
-  <section v-else-if="!course" class="card">{{t("暂无可用课程，请联系任课教师或课程负责人。","No courses available. Contact your course coordinator.")}}</section>
+  <section v-if="!course" class="card">{{t("暂无可用课程，请联系任课教师或课程负责人。","No courses available. Contact your course coordinator.")}}</section>
   <template v-else>
     <div class="card course">
       <School/><h2>{{course.name}}</h2>

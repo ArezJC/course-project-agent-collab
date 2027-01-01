@@ -99,6 +99,7 @@ def test_accounts_and_permissions(standard, secret, engine):
     assert c.get(path+"/access").headers["etag"] == ref["resource_etag"]
     course = {"name": "实验", "term": "春"}
     a, b = [login(standard, "faculty", secret) for _ in range(2)]
+    assert a.get("/api/auth/me").json()["user"]["can_create_course"] is False
     assert write(a, "/api/courses", course).status_code == 403
     assert put(c, path, ref, role="ADMIN", can_create_course=True).status_code == 422
     assert put(c, path, ref, **student, can_create_course=True).status_code == 422
@@ -106,9 +107,11 @@ def test_accounts_and_permissions(standard, secret, engine):
     ref = put(c, path, ref, **teacher, can_create_course=True).json()
     assert all(x.get("/api/auth/me").status_code == 401 for x in (a, b))
     a = login(standard, "faculty", secret)
+    assert a.get("/api/auth/me").json()["user"]["can_create_course"] is True
     cid = write(a, "/api/courses", course).json()["id"]
     ref = put(c, path, ref, **teacher, can_create_course=False).json()
     a = login(standard, "faculty", secret)
+    assert a.get("/api/auth/me").json()["user"]["can_create_course"] is False
     assert write(a, "/api/courses", course).status_code == 403
     assert a.get(f"/api/courses/{cid}/policy").status_code == 200
     b = login(standard, "faculty", secret)

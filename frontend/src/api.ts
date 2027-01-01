@@ -3,7 +3,7 @@ export type Role = "LEADER" | "MEMBER" | "TEACHER"
 export const stages = ["REQUIREMENT","DESIGN_PLANNING","DEVELOPMENT","QA_ACCEPTANCE","ARCHIVED"] as const
 export type Stage = typeof stages[number]
 export type Session = {
-  user: {id:number, display_name:string, username:string, role:Account}
+  user: {id:number, display_name:string, username:string, role:Account, can_create_course:boolean}
   csrf_token:string
   demo:boolean
 }
@@ -65,6 +65,7 @@ export const result = (v:unknown): v is {id:number} => record(v) && id(v.id)
 export const session = (v:unknown): v is Session => record(v) && record(v.user) &&
   id(v.user.id) && str(v.user.display_name) && str(v.user.username) &&
   (v.user.role==="ADMIN" || v.user.role==="TEACHER" || v.user.role==="STUDENT") &&
+  typeof v.user.can_create_course==="boolean" && (!v.user.can_create_course || v.user.role==="TEACHER") &&
   typeof v.csrf_token==="string" && !!v.csrf_token && typeof v.demo==="boolean"
 export const courses = (v:unknown): v is Course[] => Array.isArray(v) &&
   v.every(c=>record(c) && id(c.id) && str(c.name) && str(c.term) && typeof c.can_create==="boolean")
@@ -207,9 +208,10 @@ export class ApiError extends Error {
 
 export const requestId = (error:unknown) => error instanceof ApiError ? error.requestId : ""
 
-type Write = {body?:object, csrf?:string, key?:string,method?:"PUT"|"DELETE",etag?:string}
+type Write = {body?:object, csrf?:string, key?:string,method?:"PUT"|"DELETE"|"PATCH",etag?:string}
 export async function request<T>(path:string, valid:(v:unknown)=>v is T, write?:Write):Promise<T> {
   if (!/^\/api\/[a-zA-Z0-9_/?=&-]+$/.test(path) &&
+      !/^\/api\/admin\/(?:users|colleges|majors|classes|agents|health|usage|logs|audit-events)(?:\/[a-z_0-9]+)*\?[a-zA-Z0-9_+.%=&*-]+$/.test(path) &&
       !/^\/api\/projects\/\d+\/(statistics|timeline)\?at=[0-9T:.Z-]+$/.test(path)) throw new Error("Invalid endpoint")
   const headers = new Headers()
   if(write) {
