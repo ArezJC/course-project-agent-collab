@@ -2,9 +2,9 @@
 
 ## 开发进度
 
-**已验收 8/10（80%）** · P0 核心流程 **8/8** · P1 毕业设计补齐项 **0/2**
+**已验收 9/10（90%）** · P0 核心流程 **8/8** · P1 毕业设计补齐项 **1/2**
 
-2026-12-31，步骤 7 已在本机隔离演示范围通过，未覆盖真实外联和生产部署。步骤 8 进行中，[8.1 编排与恢复](./11-work-plan.md#stage-8-1-checks)和[8.2 课程选题](./11-work-plan.md#stage-8-2-checks)通过本地自查。[8.2 需求与规划双向复核](./11-work-plan.md#stage-8-2-live)已用虚构预约项目完成 DeepSeek 真实联调，验证组长驳回、重审与一次派发。换版影响按本地规则验证。80% 按已验收主项计。
+2026-12-31，步骤 7 已在本机隔离演示范围通过，未覆盖真实外联和生产部署。步骤 8 进行中，[8.1 编排与恢复](./11-work-plan.md#stage-8-1-checks)和[8.2 课程选题](./11-work-plan.md#stage-8-2-checks)通过本地自查。[8.2 需求与规划双向复核](./11-work-plan.md#stage-8-2-live)已用虚构预约项目完成 DeepSeek 真实联调，验证组长驳回、重审与一次派发。换版影响按本地规则验证。进度按已验收主项计。
 
 2027-01-01，[8.3 审查、开发辅助和组员整改](./11-work-plan.md#stage-8-3-live)完成虚构报告的 DeepSeek 联调，验证教师退回、本人求助、在途撤权与整改重提。
 
@@ -18,7 +18,9 @@
 
 2027-01-01，[步骤 9 管理员后端](./11-work-plan.md#stage-9-backend)已完成开发自查。26 个后台接口覆盖师生账号、授权、组织资料、智能体配置、监控用量、日志审计。后端 294 项、前端 53 项、构建、隔离升级和恢复通过。
 
-2027-01-01，[步骤 9 U13 管理工作区](./11-work-plan.md#stage-9-ui)和前后台登录分流通过开发自查。前端 62 项、后端 294 项、生产构建及恢复演练通过。六页签已在 Chrome 四种宽度下走查，覆盖跨身份拒绝、版本冲突、故障恢复和会话清理。下一步冻结步骤 9 候选，安排独立 QA 与审核。步骤 8、9 均未计入整步验收。
+2027-01-01，[步骤 9 U13 管理工作区](./11-work-plan.md#stage-9-ui)和前后台登录分流通过开发自查。前端 62 项、后端 294 项、生产构建及恢复演练通过。六页签已在 Chrome 四种宽度下走查，覆盖跨身份拒绝、版本冲突、故障恢复和会话清理。
+
+2027-01-01，[步骤 9 独立复验与审核](./11-work-plan.md#stage-9-checks)通过，管理员后台在本机隔离范围完成验收。候选 `dcdb073` 通过前端 62 项、生产构建、后端 294 项、回环 HTTP 和 Chrome 六页签走查。下一步回到步骤 8，补齐双平台身份与回调证据。Gitee 联调继续后置，人工核验与质量复算留至论文撰写阶段。
 
 | 阶段 | 步骤 | 开发事项 | 状态 | 开发与验证 |
 | --- | --- | --- | --- | --- |
@@ -31,7 +33,7 @@
 | P0 | 06 | 督导与统计 | ✅ 已验收 | [运行](./local-development.md#stage-6) · [接口](./14-api-guide.md#stage-6) · [验证记录](./11-work-plan.md#stage-6) |
 | P0 | 07 | 项目验收与部署 | ✅ 已验收 | [运行](./local-development.md#stage-7) · [接口](./14-api-guide.md#stage-7) · [验证记录](./11-work-plan.md#stage-7-checks) |
 | P1 | 08 | 智能体协作、平台扩展与实验 | 进行中 | [选题验收](./05-acceptance.md#topic-checks) · [协作验收](./05-acceptance.md#agent-checks) · [开发自查](./11-work-plan.md#stage-8) · [平台验证](./11-work-plan.md#stage-8-platform) · [实验核验](./28-evaluation.md#offline) |
-| P1 | 09 | 管理员后台 | 进行中 | [后端运行](./local-development.md#stage-9-backend) · [接口](./14-api-guide.md#admin) · [后端验证](./11-work-plan.md#stage-9-backend) · [U13 走查](./11-work-plan.md#stage-9-ui) · [实测图](./ui-v1/README.md#u13-admin) |
+| P1 | 09 | 管理员后台 | ✅ 已验收 | [后端运行](./local-development.md#stage-9-backend) · [接口](./14-api-guide.md#admin) · [后端验证](./11-work-plan.md#stage-9-backend) · [U13 走查](./11-work-plan.md#stage-9-ui) · [实测图](./ui-v1/README.md#u13-admin) · [独立验收](./11-work-plan.md#stage-9-checks) |
 
 各步骤的验收范围、独立复验结果和跳过项见[工作计划与交接记录](./11-work-plan.md)。验收标准见[验收矩阵](./05-acceptance.md)。
 
